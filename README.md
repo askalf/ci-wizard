@@ -28,7 +28,7 @@ security mistakes a supply-chain review starts with.
 - **A fix you can paste.** Each fix is an option with its trade-off, with YAML written for that workflow's own steps.
 - **Proof after the change.** `--save` a baseline, make one change, audit again, and `compare` shows what moved.
 - **Read-only.** GET requests to the GitHub API, and for two rules a HEAD or GET of a job log or artifact at the address GitHub redirects to. Nothing is cloned, nothing from the repository runs, nothing is written to it.
-- **No dependencies at run time.** One bundled file. Releases are built in CI, with npm provenance and a Sigstore attestation.
+- **No dependencies at run time.** The CLI and the action are each one bundled file. Releases are built in CI, with npm provenance and a Sigstore attestation.
 
 ## Contents
 
@@ -91,12 +91,12 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
-      - uses: askalf/ci-wizard@f8ce54e49e32fb5525fa2f32477abc0c00c0f277 # v0.5.0
+      - uses: askalf/ci-wizard@dc6296285702b627bcfb80f2e91524575fa7b023 # v0.5.1
 ```
 
 The report lands in the job summary, and in `$RUNNER_TEMP/ci-wizard/report.md` with `report.json`
-beside it. An audit never fails the job for what it finds; it fails only when it cannot read the
-repository.
+beside it. An audit never fails the job for what it finds; it fails only when an input is invalid or it cannot
+read the repository. Near the API rate limit it writes no report, warns, and passes.
 
 | Input | Default | |
 | --- | --- | --- |
@@ -110,7 +110,7 @@ repository.
 Outputs: `report-path`, `findings`.
 
 Pin the action to a release commit's full SHA, not to a tag: ci-wizard's own scan flags a tag pin,
-because a tag can be moved to other code. `gh api repos/askalf/ci-wizard/commits/v0.5.0 --jq .sha`
+because a tag can be moved to other code. `gh api repos/askalf/ci-wizard/commits/v0.5.1 --jq .sha`
 prints the SHA of a release, and Dependabot or Renovate propose new pins as releases come.
 
 ### Rate limits
@@ -135,7 +135,7 @@ its client ID as a variable and its key as a secret, and mint a token in the job
           owner: ${{ github.repository_owner }}
           permission-actions: read
           permission-contents: read
-      - uses: askalf/ci-wizard@f8ce54e49e32fb5525fa2f32477abc0c00c0f277 # v0.5.0
+      - uses: askalf/ci-wizard@dc6296285702b627bcfb80f2e91524575fa7b023 # v0.5.1
         with:
           token: ${{ steps.app.outputs.token }}
 ```
