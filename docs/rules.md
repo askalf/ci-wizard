@@ -51,10 +51,13 @@ minutes are that rounded figure for GitHub-hosted jobs (a job whose runner group
 Actions"); self-hosted jobs count 0. They sit beside job-minutes in the table, in `compare`, and
 in the short-hosted-jobs rule.
 
-**Risks first.** Two rules report a security and stability risk rather than a saving (unit
-`risk`): they rank before every saving and lead the report. They measure the method askalf/pitlane
+**Risks first.** Ten rules report a security or stability risk rather than a saving (unit
+`risk`): they rank before every saving and lead the report. Two measure the method askalf/pitlane
 documents for self-hosted runners: a fork's pull request never reaches a self-hosted runner, and
-no two jobs share a runner.
+no two jobs share a runner. Three read the workflow files (unpinned actions, untrusted input in a
+script, a job token wider than the job), and five read what guards the default branch (no
+workflow checks pull requests, merges wait for no check, required checks no pull request reports,
+no code scanning, no dependency updates).
 
 **Noise floor.** A finding whose estimated saving is under 1 minute a week is left out. Queue
 wait and matrix size save developer wait, not minutes, and always stay; the report says so.
