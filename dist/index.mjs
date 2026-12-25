@@ -48,12 +48,12 @@ var require_identity = __commonJS({
     var SCALAR = /* @__PURE__ */ Symbol.for("yaml.scalar");
     var SEQ = /* @__PURE__ */ Symbol.for("yaml.seq");
     var NODE_TYPE = /* @__PURE__ */ Symbol.for("yaml.node.type");
-    var isAlias = (node) => !!node && typeof node === "object" && node[NODE_TYPE] === ALIAS;
+    var isAlias2 = (node) => !!node && typeof node === "object" && node[NODE_TYPE] === ALIAS;
     var isDocument = (node) => !!node && typeof node === "object" && node[NODE_TYPE] === DOC;
     var isMap2 = (node) => !!node && typeof node === "object" && node[NODE_TYPE] === MAP;
     var isPair = (node) => !!node && typeof node === "object" && node[NODE_TYPE] === PAIR;
     var isScalar2 = (node) => !!node && typeof node === "object" && node[NODE_TYPE] === SCALAR;
-    var isSeq = (node) => !!node && typeof node === "object" && node[NODE_TYPE] === SEQ;
+    var isSeq2 = (node) => !!node && typeof node === "object" && node[NODE_TYPE] === SEQ;
     function isCollection(node) {
       if (node && typeof node === "object")
         switch (node[NODE_TYPE]) {
@@ -83,14 +83,14 @@ var require_identity = __commonJS({
     exports.SCALAR = SCALAR;
     exports.SEQ = SEQ;
     exports.hasAnchor = hasAnchor;
-    exports.isAlias = isAlias;
+    exports.isAlias = isAlias2;
     exports.isCollection = isCollection;
     exports.isDocument = isDocument;
     exports.isMap = isMap2;
     exports.isNode = isNode;
     exports.isPair = isPair;
     exports.isScalar = isScalar2;
-    exports.isSeq = isSeq;
+    exports.isSeq = isSeq2;
   }
 });
 
@@ -102,7 +102,7 @@ var require_visit = __commonJS({
     var BREAK = /* @__PURE__ */ Symbol("break visit");
     var SKIP = /* @__PURE__ */ Symbol("skip children");
     var REMOVE = /* @__PURE__ */ Symbol("remove node");
-    function visit(node, visitor) {
+    function visit2(node, visitor) {
       const visitor_ = initVisitor(visitor);
       if (identity.isDocument(node)) {
         const cd = visit_(null, node.contents, visitor_, Object.freeze([node]));
@@ -111,9 +111,9 @@ var require_visit = __commonJS({
       } else
         visit_(null, node, visitor_, Object.freeze([]));
     }
-    visit.BREAK = BREAK;
-    visit.SKIP = SKIP;
-    visit.REMOVE = REMOVE;
+    visit2.BREAK = BREAK;
+    visit2.SKIP = SKIP;
+    visit2.REMOVE = REMOVE;
     function visit_(key, node, visitor, path) {
       const ctrl = callVisitor(key, node, visitor, path);
       if (identity.isNode(ctrl) || identity.isPair(ctrl)) {
@@ -247,7 +247,7 @@ var require_visit = __commonJS({
         throw new Error(`Cannot replace node with ${pt} parent`);
       }
     }
-    exports.visit = visit;
+    exports.visit = visit2;
     exports.visitAsync = visitAsync;
   }
 });
@@ -257,7 +257,7 @@ var require_directives = __commonJS({
   "node_modules/yaml/dist/doc/directives.js"(exports) {
     "use strict";
     var identity = require_identity();
-    var visit = require_visit();
+    var visit2 = require_visit();
     var escapeChars = {
       "!": "%21",
       ",": "%2C",
@@ -401,7 +401,7 @@ var require_directives = __commonJS({
         let tagNames;
         if (doc && tagEntries.length > 0 && identity.isNode(doc.contents)) {
           const tags = {};
-          visit.visit(doc.contents, (_key, node) => {
+          visit2.visit(doc.contents, (_key, node) => {
             if (identity.isNode(node) && node.tag)
               tags[node.tag] = true;
           });
@@ -428,7 +428,7 @@ var require_anchors = __commonJS({
   "node_modules/yaml/dist/doc/anchors.js"(exports) {
     "use strict";
     var identity = require_identity();
-    var visit = require_visit();
+    var visit2 = require_visit();
     function anchorIsValid(anchor) {
       if (/[\x00-\x19\s,[\]{}]/.test(anchor)) {
         const sa = JSON.stringify(anchor);
@@ -439,7 +439,7 @@ var require_anchors = __commonJS({
     }
     function anchorNames(root) {
       const anchors = /* @__PURE__ */ new Set();
-      visit.visit(root, {
+      visit2.visit(root, {
         Value(_key, node) {
           if (node.anchor)
             anchors.add(node.anchor);
@@ -619,7 +619,7 @@ var require_Alias = __commonJS({
   "node_modules/yaml/dist/nodes/Alias.js"(exports) {
     "use strict";
     var anchors = require_anchors();
-    var visit = require_visit();
+    var visit2 = require_visit();
     var identity = require_identity();
     var Node = require_Node();
     var toJS = require_toJS();
@@ -645,7 +645,7 @@ var require_Alias = __commonJS({
           nodes = ctx.aliasResolveCache;
         } else {
           nodes = [];
-          visit.visit(doc, {
+          visit2.visit(doc, {
             Node: (_key, node) => {
               if (identity.isAlias(node) || identity.hasAnchor(node))
                 nodes.push(node);
@@ -3881,8 +3881,8 @@ var require_resolve_props = __commonJS({
             hasSpace = false;
         }
       }
-      const last = tokens[tokens.length - 1];
-      const end = last ? last.offset + last.source.length : offset;
+      const last2 = tokens[tokens.length - 1];
+      const end = last2 ? last2.offset + last2.source.length : offset;
       if (reqSpace && next && next.type !== "space" && next.type !== "newline" && next.type !== "comma" && (next.type !== "scalar" || next.source !== "")) {
         onError(next.offset, "MISSING_CHAR", "Tags and anchors must be separated from the next token by white space");
       }
@@ -4730,9 +4730,9 @@ var require_resolve_flow_scalar = __commonJS({
         }
         pos = line.lastIndex;
       }
-      const last = /[ \t]*(.*)/sy;
-      last.lastIndex = pos;
-      match = last.exec(source);
+      const last2 = /[ \t]*(.*)/sy;
+      last2.lastIndex = pos;
+      match = last2.exec(source);
       return res + sep + (match?.[1] ?? "");
     }
     function doubleQuotedValue(source, onError) {
@@ -5567,15 +5567,15 @@ var require_cst_visit = __commonJS({
     var BREAK = /* @__PURE__ */ Symbol("break visit");
     var SKIP = /* @__PURE__ */ Symbol("skip children");
     var REMOVE = /* @__PURE__ */ Symbol("remove item");
-    function visit(cst, visitor) {
+    function visit2(cst, visitor) {
       if ("type" in cst && cst.type === "document")
         cst = { start: cst.start, value: cst.value };
       _visit(Object.freeze([]), cst, visitor);
     }
-    visit.BREAK = BREAK;
-    visit.SKIP = SKIP;
-    visit.REMOVE = REMOVE;
-    visit.itemAtPath = (cst, path) => {
+    visit2.BREAK = BREAK;
+    visit2.SKIP = SKIP;
+    visit2.REMOVE = REMOVE;
+    visit2.itemAtPath = (cst, path) => {
       let item = cst;
       for (const [field, index] of path) {
         const tok = item?.[field];
@@ -5586,8 +5586,8 @@ var require_cst_visit = __commonJS({
       }
       return item;
     };
-    visit.parentCollection = (cst, path) => {
-      const parent = visit.itemAtPath(cst, path.slice(0, -1));
+    visit2.parentCollection = (cst, path) => {
+      const parent = visit2.itemAtPath(cst, path.slice(0, -1));
       const field = path[path.length - 1][0];
       const coll = parent?.[field];
       if (coll && "items" in coll)
@@ -5618,7 +5618,7 @@ var require_cst_visit = __commonJS({
       }
       return typeof ctrl === "function" ? ctrl(item, path) : ctrl;
     }
-    exports.visit = visit;
+    exports.visit = visit2;
   }
 });
 
@@ -6639,12 +6639,12 @@ var require_parser = __commonJS({
               yield* this.pop(token);
           }
           if ((top.type === "document" || top.type === "block-map" || top.type === "block-seq") && (token.type === "block-map" || token.type === "block-seq")) {
-            const last = token.items[token.items.length - 1];
-            if (last && !last.sep && !last.value && last.start.length > 0 && findNonEmptyIndex(last.start) === -1 && (token.indent === 0 || last.start.every((st) => st.type !== "comment" || st.indent < token.indent))) {
+            const last2 = token.items[token.items.length - 1];
+            if (last2 && !last2.sep && !last2.value && last2.start.length > 0 && findNonEmptyIndex(last2.start) === -1 && (token.indent === 0 || last2.start.every((st) => st.type !== "comment" || st.indent < token.indent))) {
               if (top.type === "document")
-                top.end = last.start;
+                top.end = last2.start;
               else
-                top.items.push({ start: last.start });
+                top.items.push({ start: last2.start });
               token.items.splice(-1, 1);
             }
           }
@@ -6768,8 +6768,8 @@ var require_parser = __commonJS({
             this.onKeyLine = false;
             if (it.value) {
               const end = "end" in it.value ? it.value.end : void 0;
-              const last = Array.isArray(end) ? end[end.length - 1] : void 0;
-              if (last?.type === "comment")
+              const last2 = Array.isArray(end) ? end[end.length - 1] : void 0;
+              if (last2?.type === "comment")
                 end?.push(this.sourceToken);
               else
                 map.items.push({ start: [this.sourceToken] });
@@ -6961,8 +6961,8 @@ var require_parser = __commonJS({
           case "newline":
             if (it.value) {
               const end = "end" in it.value ? it.value.end : void 0;
-              const last = Array.isArray(end) ? end[end.length - 1] : void 0;
-              if (last?.type === "comment")
+              const last2 = Array.isArray(end) ? end[end.length - 1] : void 0;
+              if (last2?.type === "comment")
                 end?.push(this.sourceToken);
               else
                 seq.items.push({ start: [this.sourceToken] });
@@ -7248,7 +7248,7 @@ var require_public_api = __commonJS({
         return docs;
       return Object.assign([], { empty: true }, composer$1.streamInfo());
     }
-    function parseDocument2(source, options = {}) {
+    function parseDocument(source, options = {}) {
       const { lineCounter: lineCounter2, prettyErrors } = parseOptions(options);
       const parser$1 = new parser.Parser(lineCounter2?.addNewLine);
       const composer$1 = new composer.Composer(options);
@@ -7267,14 +7267,14 @@ var require_public_api = __commonJS({
       }
       return doc;
     }
-    function parse3(src, reviver, options) {
+    function parse2(src, reviver, options) {
       let _reviver = void 0;
       if (typeof reviver === "function") {
         _reviver = reviver;
       } else if (options === void 0 && reviver && typeof reviver === "object") {
         options = reviver;
       }
-      const doc = parseDocument2(src, options);
+      const doc = parseDocument(src, options);
       if (!doc)
         return null;
       doc.warnings.forEach((warning) => log.warn(doc.options.logLevel, warning));
@@ -7308,9 +7308,9 @@ var require_public_api = __commonJS({
         return value.toString(options);
       return new Document.Document(value, _replacer, options).toString(options);
     }
-    exports.parse = parse3;
+    exports.parse = parse2;
     exports.parseAllDocuments = parseAllDocuments2;
-    exports.parseDocument = parseDocument2;
+    exports.parseDocument = parseDocument;
     exports.stringify = stringify;
   }
 });
@@ -7334,7 +7334,7 @@ var require_dist = __commonJS({
     var lineCounter = require_line_counter();
     var parser = require_parser();
     var publicApi = require_public_api();
-    var visit = require_visit();
+    var visit2 = require_visit();
     exports.Composer = composer.Composer;
     exports.Document = Document.Document;
     exports.Schema = Schema.Schema;
@@ -7362,8 +7362,8 @@ var require_dist = __commonJS({
     exports.parseAllDocuments = publicApi.parseAllDocuments;
     exports.parseDocument = publicApi.parseDocument;
     exports.stringify = publicApi.stringify;
-    exports.visit = visit.visit;
-    exports.visitAsync = visit.visitAsync;
+    exports.visit = visit2.visit;
+    exports.visitAsync = visit2.visitAsync;
   }
 });
 
@@ -7443,9 +7443,9 @@ function createClient({ token, fetchImpl = globalThis.fetch, baseUrl = "https://
     }
   };
   let limit = null;
-  async function request(path, { raw = false, redirect = false } = {}) {
+  async function request(path, { raw = false, redirect = false, accept = null } = {}) {
     const headers = {
-      Accept: raw ? "application/vnd.github.raw" : "application/vnd.github+json",
+      Accept: accept || (raw ? "application/vnd.github.raw" : "application/vnd.github+json"),
       "X-GitHub-Api-Version": "2022-11-28",
       "User-Agent": "ci-wizard"
     };
@@ -7552,6 +7552,9 @@ function createClient({ token, fetchImpl = globalThis.fetch, baseUrl = "https://
   return {
     get: (path) => limited(path),
     getRaw: (path) => limited(path, { raw: true }),
+    // A commit endpoint answered as the commit's SHA alone (the sha media type): the commit a tag
+    // names is read without the commit itself, whose answer lists every file it changed.
+    getSha: (path) => limited(path, { raw: true, accept: "application/vnd.github.sha" }),
     sizeOf,
     fileOf,
     get calls() {
@@ -8001,7 +8004,7 @@ function parseWorkflow(text) {
   if (parsed && parsed.has(key)) return parsed.get(key);
   let doc;
   try {
-    doc = (0, import_yaml.parse)(key, { uniqueKeys: false });
+    doc = (0, import_yaml.parse)(key, { uniqueKeys: false, logLevel: "error" });
     doc = doc && typeof doc === "object" && !Array.isArray(doc) ? doc : {};
   } catch {
     doc = {};
@@ -8418,20 +8421,20 @@ function inOrder(literals, { rest = false } = {}) {
   return {
     test(name) {
       const s = String(name);
-      const last = literals.length - 1;
+      const last2 = literals.length - 1;
       if (!s.startsWith(literals[0])) return false;
       let pos = literals[0].length;
-      if (last === 0) return rest ? s.length > pos : s.length === pos;
-      for (let i = 1; i < last; i += 1) {
+      if (last2 === 0) return rest ? s.length > pos : s.length === pos;
+      for (let i = 1; i < last2; i += 1) {
         const at = s.indexOf(literals[i], pos);
         if (at < 0) return false;
         pos = at + literals[i].length;
       }
       if (rest) {
-        const at = s.indexOf(literals[last], pos);
-        return at >= 0 && s.length > at + literals[last].length;
+        const at = s.indexOf(literals[last2], pos);
+        return at >= 0 && s.length > at + literals[last2].length;
       }
-      return s.length - literals[last].length >= pos && s.endsWith(literals[last]);
+      return s.length - literals[last2].length >= pos && s.endsWith(literals[last2]);
     }
   };
 }
@@ -8620,8 +8623,8 @@ function repeatedTests(doc) {
     for (const [stepKey, steps] of inJob) {
       const runs = [];
       for (const o of steps) {
-        const last = runs[runs.length - 1];
-        if (last && o.index === last[last.length - 1].index + 1) last.push(o);
+        const last2 = runs[runs.length - 1];
+        if (last2 && o.index === last2[last2.length - 1].index + 1) last2.push(o);
         else runs.push([o]);
       }
       for (const run of runs) {
@@ -8893,9 +8896,927 @@ function calledText(key, { files = /* @__PURE__ */ new Map(), remote = /* @__PUR
 }
 var baseOf = (key) => isRemoteKey(key) ? remoteParts(key) : null;
 
+// src/fix.mjs
+var import_yaml2 = __toESM(require_dist(), 1);
+import { isDeepStrictEqual } from "node:util";
+
+// src/advice.mjs
+var LOCK_OF = {
+  npm: "package-lock.json",
+  pnpm: "pnpm-lock.yaml",
+  yarn: "yarn.lock",
+  bun: "bun.lock",
+  uv: "uv.lock",
+  poetry: "poetry.lock",
+  pipenv: "Pipfile.lock",
+  pip: "requirements.txt",
+  go: "go.sum",
+  bundler: "Gemfile.lock",
+  cargo: "Cargo.lock"
+};
+function managerOf(installers = [], lockfiles = []) {
+  if (installers.length) return installers[0];
+  const byLock = Object.entries(LOCK_OF).find(([, lock]) => lockfiles.includes(lock) || lock === "bun.lock" && lockfiles.includes("bun.lockb"));
+  return byLock ? byLock[0] : "npm";
+}
+function cacheExample(manager, lockfiles = []) {
+  const committed = (name) => lockfiles.includes(name);
+  switch (manager) {
+    case "npm":
+      if (committed("package-lock.json")) return "# on the existing actions/setup-node step\nwith:\n  cache: npm";
+      return [
+        "# no lockfile is committed, so key the cache on package.json",
+        "- uses: actions/cache",
+        "  with:",
+        "    path: ~/.npm",
+        "    key: ${{ runner.os }}-npm-${{ hashFiles('**/package.json') }}",
+        "    restore-keys: ${{ runner.os }}-npm-"
+      ].join("\n");
+    case "pnpm":
+      return "# on the existing actions/setup-node step (after pnpm/action-setup)\nwith:\n  cache: pnpm";
+    case "yarn":
+      return "# on the existing actions/setup-node step\nwith:\n  cache: yarn";
+    case "uv":
+      return "# on the existing astral-sh/setup-uv step\nwith:\n  enable-cache: true";
+    case "poetry":
+      return "# on the existing actions/setup-python step (after installing poetry)\nwith:\n  cache: poetry";
+    case "pipenv":
+      return "# on the existing actions/setup-python step\nwith:\n  cache: pipenv";
+    case "pip":
+      return "# on the existing actions/setup-python step\nwith:\n  cache: pip";
+    case "go":
+      return "# on the existing actions/setup-go step (v4 and later cache unless told not to)\nwith:\n  cache: true\n  cache-dependency-path: go.sum";
+    case "bundler":
+      return "# on the existing ruby/setup-ruby step\nwith:\n  bundler-cache: true";
+    case "cargo":
+      return [
+        "- uses: actions/cache",
+        "  with:",
+        "    path: |",
+        "      ~/.cargo/registry",
+        "      ~/.cargo/git",
+        "      target",
+        "    key: ${{ runner.os }}-cargo-${{ hashFiles('**/Cargo.lock') }}"
+      ].join("\n");
+    case "bun":
+      return [
+        "- uses: actions/cache",
+        "  with:",
+        "    path: ~/.bun/install/cache",
+        `    key: \${{ runner.os }}-bun-\${{ hashFiles('**/${committed("bun.lockb") ? "bun.lockb" : "bun.lock"}') }}`
+      ].join("\n");
+    default:
+      return "";
+  }
+}
+var CANCEL_GROUP = "${{ github.workflow }}-${{ github.event_name }}-${{ github.event.pull_request.number || github.run_id }}";
+var CANCEL_OUTDATED = [
+  "concurrency:",
+  `  group: ${CANCEL_GROUP}`,
+  "  cancel-in-progress: true"
+].join("\n");
+function triggerExample(pushBranches = [], defaultBranch = null) {
+  const named = pushBranches.find((b) => b === "main" || b === "master");
+  const branch = defaultBranch || named;
+  if (branch) return `on:
+  push:
+    branches: [${JSON.stringify(branch)}]
+  pull_request:`;
+  return "on:\n  push:\n    branches: [DEFAULT-BRANCH]   # replace with the repository's default branch\n  pull_request:";
+}
+var ONE_RUN_PER_COMMIT = [
+  "concurrency:",
+  "  group: ${{ github.workflow }}-${{ github.event.pull_request.head.sha || github.sha }}",
+  "  cancel-in-progress: true"
+].join("\n");
+function checkoutAdvice(checkout = {}) {
+  const causes = [];
+  const lines = [];
+  if (checkout.fullHistory) {
+    causes.push("`fetch-depth: 0` fetches the whole history");
+    lines.push("  fetch-depth: 1   # or the few commits the job reads");
+  } else if (checkout.depth > 1) {
+    causes.push(`\`fetch-depth: ${checkout.depth}\` fetches ${checkout.depth} commits`);
+    lines.push(`  fetch-depth: 1   # or the fewest of the ${checkout.depth} commits the job reads`);
+  }
+  if (checkout.lfs) {
+    causes.push("`lfs: true` downloads every LFS object");
+    lines.push("  lfs: false       # in the jobs that do not read the LFS files");
+  }
+  if (checkout.submodules) {
+    causes.push("`submodules` clones each submodule");
+    lines.push("  submodules: false");
+  }
+  if (checkout.tags) {
+    causes.push("`fetch-tags: true` fetches every tag");
+    lines.push("  fetch-tags: false");
+  }
+  if (causes.length) return { causes, example: `# on the existing actions/checkout step
+with:
+${lines.join("\n")}` };
+  return {
+    causes,
+    // actions/checkout's sparse-checkout runs in cone mode by default, which takes directories only
+    // (git rejects a file path there) and always includes the files at the repository root.
+    example: "# on the existing actions/checkout step: fetch only the directories the job reads\n# (cone mode, the default: list directories; files at the root are always included)\nwith:\n  sparse-checkout: |\n    src\n    test"
+  };
+}
+var FORK_TO_HOSTED = "github.event.pull_request && github.event.pull_request.head.repo.full_name != github.repository && 'ubuntu-latest'";
+function forkGuardExample(runsOn) {
+  if (typeof runsOn === "string") {
+    const whole = /^\s*\$\{\{([\s\S]*)\}\}\s*$/.exec(runsOn);
+    if (whole) return `runs-on: \${{ ${FORK_TO_HOSTED} || (${whole[1].trim()}) }}`;
+    if (runsOn.includes("${{")) return "";
+    return `runs-on: \${{ ${FORK_TO_HOSTED} || '${runsOn.replace(/'/g, "''")}' }}`;
+  }
+  if (Array.isArray(runsOn) && runsOn.every((l) => typeof l === "string" && !l.includes("${{"))) {
+    return `runs-on: \${{ ${FORK_TO_HOSTED} || fromJSON('${JSON.stringify(runsOn).replace(/'/g, "''")}') }}`;
+  }
+  return "";
+}
+
+// src/scans.mjs
+var FIRST_PARTY = /* @__PURE__ */ new Set(["actions", "github"]);
+function parseUses(uses) {
+  const s = String(uses ?? "").trim();
+  if (!s || s.startsWith("./") || s.startsWith("../") || s.startsWith("docker://")) return null;
+  const m = /^([A-Za-z0-9_.-]+)\/([A-Za-z0-9_./-]+)@(.+)$/.exec(s);
+  if (!m) return null;
+  return { owner: m[1], name: m[2], ref: m[3], pinned: /^[0-9a-f]{40}$/i.test(m[3]), firstParty: FIRST_PARTY.has(m[1].toLowerCase()) };
+}
+var UNTRUSTED = new RegExp([
+  String.raw`github\.event\.(issue|pull_request|discussion)\.(title|body)`,
+  String.raw`github\.event\.(comment|review|review_comment)\.body`,
+  String.raw`github\.event\.pages(\.\*|\[[^\]]*\])\.page_name`,
+  String.raw`github\.event\.commits(\.\*|\[[^\]]*\])\.(message|(author|committer)\.(email|name))`,
+  String.raw`github\.event\.head_commit\.(message|(author|committer)\.(email|name))`,
+  String.raw`github\.event\.pull_request\.head\.(ref|label|repo\.(default_branch|description))`,
+  String.raw`github\.event\.workflow_run\.(head_branch|display_title|head_repository\.description|head_commit\.(message|(author|committer)\.(email|name))|pull_requests(\.\*|\[[^\]]*\])\.head\.ref)`,
+  String.raw`github\.head_ref`
+].map((p) => `(?:${p})`).join("|"), "i");
+var UNTRUSTED_PATHS = [
+  "github.event.issue.title",
+  "github.event.issue.body",
+  "github.event.pull_request.title",
+  "github.event.pull_request.body",
+  "github.event.discussion.title",
+  "github.event.discussion.body",
+  "github.event.comment.body",
+  "github.event.review.body",
+  "github.event.review_comment.body",
+  "github.event.pages.#.page_name",
+  "github.event.commits.#.message",
+  "github.event.commits.#.author.email",
+  "github.event.commits.#.author.name",
+  "github.event.commits.#.committer.email",
+  "github.event.commits.#.committer.name",
+  "github.event.head_commit.message",
+  "github.event.head_commit.author.email",
+  "github.event.head_commit.author.name",
+  "github.event.head_commit.committer.email",
+  "github.event.head_commit.committer.name",
+  "github.event.pull_request.head.ref",
+  "github.event.pull_request.head.label",
+  "github.event.pull_request.head.repo.default_branch",
+  "github.event.pull_request.head.repo.description",
+  "github.event.workflow_run.head_branch",
+  "github.event.workflow_run.display_title",
+  "github.event.workflow_run.head_commit.message",
+  "github.event.workflow_run.head_commit.author.email",
+  "github.event.workflow_run.head_commit.author.name",
+  "github.event.workflow_run.head_commit.committer.email",
+  "github.event.workflow_run.head_commit.committer.name",
+  "github.event.workflow_run.head_repository.description",
+  "github.event.workflow_run.pull_requests.#.head.ref",
+  "github.head_ref"
+].map((p) => p.split("."));
+function untrustedPath(path) {
+  const segs = path.split(".");
+  return UNTRUSTED_PATHS.some((u) => segs.length <= u.length && segs.every((seg, i) => seg === "*" || seg === u[i] || u[i] === "#" && /^\d+$/.test(seg)));
+}
+function pathOf(node) {
+  if (node.k === "ctx") return node.path[0];
+  if (node.k === "prop") {
+    const base = pathOf(node.of);
+    return base === null ? null : `${base}.${node.key}`;
+  }
+  if (node.k === "index") {
+    const base = pathOf(node.of);
+    if (base === null) return null;
+    const key = constantKey(node.key);
+    if (typeof key === "string") return `${base}.${key}`;
+    return typeof key === "number" ? `${base}[${key}]` : `${base}[?]`;
+  }
+  return null;
+}
+function constantKey(node) {
+  if (node.k === "lit") return node.v;
+  const readsContext = (n) => n.k === "ctx" || n.of && readsContext(n.of) || n.key && typeof n.key === "object" && readsContext(n.key) || n.args && n.args.some(readsContext) || n.a && readsContext(n.a) || n.b && readsContext(n.b);
+  if (readsContext(node)) return void 0;
+  try {
+    const v = evaluate(node, {});
+    return typeof v === "string" || typeof v === "number" ? v : void 0;
+  } catch {
+    return void 0;
+  }
+}
+var PASSES_TEXT = /* @__PURE__ */ new Set(["format", "join", "tojson", "fromjson"]);
+function flowingFields(node, env = /* @__PURE__ */ new Set()) {
+  const flow = (n) => flowingFields(n, env);
+  switch (node.k) {
+    case "ctx":
+    case "prop":
+    case "index": {
+      const spelled = pathOf(node);
+      if (spelled === null) return node.k === "ctx" ? [] : flow(node.of);
+      const path = spelled.toLowerCase();
+      if (path === "env" || path.startsWith("env.") || path.startsWith("env[")) {
+        const name = path.slice(4).replace(/^\[|\]$/g, "").split(/[.[]/)[0];
+        return !name || name === "*" || name === "?" ? env.size ? [path] : [] : env.has(name) ? [path] : [];
+      }
+      if (path.includes("[?]")) {
+        const before = path.slice(0, path.indexOf("[?]"));
+        return untrustedPath(before.replace(/\[[^\]]*\]/g, ".*")) ? [before] : [];
+      }
+      const norm = path.replace(/\[[^\]]*\]/g, ".*");
+      return untrustedPath(norm) ? [path] : [];
+    }
+    // a || b gives a when a is truthy, else b: either can be the result. a && b gives a only when a
+    // is falsy, and the only falsy text is the empty string, so only b's text can reach the result:
+    // in `title && 'yes' || 'no'` the title picks a branch and the result is always a literal.
+    case "||":
+      return [...flow(node.a), ...flow(node.b)];
+    case "&&":
+      return flow(node.b);
+    case "call":
+      return PASSES_TEXT.has(node.name) ? node.args.flatMap(flow) : [];
+    default:
+      return [];
+  }
+}
+function untrustedExpressions(script, { taintedEnv = /* @__PURE__ */ new Set() } = {}) {
+  const out = [];
+  for (const m of expressionSpans(script)) {
+    let fields;
+    try {
+      fields = flowingFields(parseExpr(m.body), taintedEnv);
+    } catch {
+      const hit = UNTRUSTED.exec(m.body);
+      fields = hit ? [hit[0].toLowerCase()] : [];
+    }
+    if (fields.length) out.push({ expression: m.expression, field: fields[0], fields, index: m.index });
+  }
+  return out;
+}
+function envNameFor(field) {
+  const parts = String(field).replace(/\[[^\]]*\]/g, "").split(".").filter((p) => p && p !== "*" && !/^\d+$/.test(p));
+  const last2 = parts.slice(-2).join("_").replace(/^pull_request_/, "PR_").replace(/^github_/, "");
+  const name = last2.replace(/[^A-Za-z0-9]+/g, "_").replace(/^_+|_+$/g, "").toUpperCase();
+  return /^[A-Z_]/.test(name) ? name : `VALUE${name ? `_${name}` : ""}`;
+}
+function shellLang(shell, runsOn) {
+  if (shell !== void 0 && shell !== null) {
+    const first = String(shell).trim().split(/\s+/)[0].toLowerCase();
+    if (first === "bash" || first === "sh") return "posix";
+    if (first === "pwsh" || first === "powershell") return "pwsh";
+    if (first === "python" || first === "python3") return "python";
+    if (first === "cmd") return "cmd";
+    return null;
+  }
+  const labels = (Array.isArray(runsOn) ? runsOn : typeof runsOn === "string" ? [runsOn] : []).filter((l) => typeof l === "string").map((l) => l.toLowerCase());
+  if (!labels.length || labels.some((l) => l.includes("${{"))) return null;
+  if (labels.some((l) => l.startsWith("windows"))) return "pwsh";
+  if (labels.some((l) => /^(ubuntu|macos|linux)/.test(l))) return "posix";
+  return null;
+}
+function patternExample(x) {
+  const name = envNameFor(x.field);
+  const head = `# the pattern, not a drop-in edit: the expression moves to env, the script reads the variable
+- name: ${JSON.stringify(x.step)}
+  env:
+    ${name}: ${JSON.stringify(x.expression)}
+`;
+  const read = {
+    js: `  with:
+    script: |
+      // read process.env.${name} where the expression was`,
+    pwsh: `  run: |
+    # read $env:${name} where the expression was, e.g. Write-Host $env:${name}`,
+    posix: `  run: |
+    # read "$${name}" (in double quotes) where the expression was, e.g. echo "$${name}"`,
+    python: `  run: |
+    # read os.environ["${name}"] where the expression was (import os)`
+  }[x.lang];
+  if (x.lang === "cmd") return "";
+  if (!read) return `${head}  run: |
+    # read the variable as this step's shell does: "$${name}" in bash, $env:${name} in PowerShell`;
+  return head + read;
+}
+function envTaint(env, outer) {
+  const out = new Set(outer);
+  if (!env || typeof env !== "object" || Array.isArray(env)) return out;
+  for (const [name, value] of Object.entries(env)) {
+    const key = String(name).toLowerCase();
+    if (typeof value === "string" && untrustedExpressions(value, { taintedEnv: outer }).length) out.add(key);
+    else out.delete(key);
+  }
+  return out;
+}
+var isWriteAll = (p) => typeof p === "string" && p.trim().toLowerCase() === "write-all";
+function jobsOf2(doc) {
+  return Object.entries(doc.jobs || {}).filter(([, j]) => j && typeof j === "object");
+}
+function stepsOf2(job) {
+  return Array.isArray(job.steps) ? job.steps.filter((st) => st && typeof st === "object") : [];
+}
+function scanWorkflow(text) {
+  const doc = parseWorkflow(text);
+  const workflowEnv = envTaint(doc.env, /* @__PURE__ */ new Set());
+  const unpinned = [];
+  const injections = [];
+  for (const [id, job] of jobsOf2(doc)) {
+    const reusable = parseUses(job.uses);
+    if (reusable && !reusable.pinned) unpinned.push({ job: id, uses: String(job.uses), firstParty: reusable.firstParty });
+    stepsOf2(job).forEach((st, i) => {
+      const step = st.name ? String(st.name) : st.uses ? String(st.uses) : `step ${i + 1}`;
+      const ref = parseUses(st.uses);
+      if (ref && !ref.pinned) unpinned.push({ job: id, step, uses: String(st.uses), firstParty: ref.firstParty });
+      const scripts = [];
+      if (st.run !== void 0) {
+        const shell = st.shell ?? job.defaults?.run?.shell ?? doc.defaults?.run?.shell;
+        scripts.push({ script: st.run, lang: shellLang(shell, job["runs-on"]) });
+      }
+      const action = parseUses(st.uses);
+      const githubScript = action && action.owner.toLowerCase() === "actions" && action.name.toLowerCase() === "github-script";
+      if (githubScript && st.with && typeof st.with === "object") {
+        scripts.push({ script: st.with.script, lang: "js" });
+      }
+      const taintedEnv = envTaint(st.env, envTaint(job.env, workflowEnv));
+      for (const sc of scripts) {
+        for (const hit of untrustedExpressions(sc.script, { taintedEnv })) injections.push({ job: id, step, lang: sc.lang, ...hit });
+      }
+    });
+  }
+  const jobs = jobsOf2(doc);
+  const writeAll = isWriteAll(doc.permissions) ? ["(workflow)"] : jobs.filter(([, j]) => isWriteAll(j.permissions)).map(([id]) => id);
+  const unscoped = doc.permissions === void 0 ? jobs.filter(([, j]) => j.permissions === void 0).map(([id]) => id) : [];
+  return { unpinned, injections, writeAll, unscoped, parsed: Object.keys(doc).length > 0 };
+}
+var list = (xs, n = 5) => `${xs.slice(0, n).join("; ")}${xs.length > n ? ` and ${xs.length - n} more` : ""}`;
+var where = (paths) => paths.length === 1 ? paths[0] : `${paths.length} workflow files: ${list(paths, 4)}`;
+function calledScoped(uses, base, { files, reusable }, path = /* @__PURE__ */ new Set(), depth = 0) {
+  const key = callKey(uses, base);
+  if (!key || path.has(key) || depth >= MAX_CALL_DEPTH) return false;
+  const text = calledText(key, { files, remote: reusable });
+  if (typeof text !== "string") return false;
+  const doc = parseWorkflow(text);
+  const jobs = jobsOf2(doc);
+  const chain = /* @__PURE__ */ new Set([...path, key]);
+  return jobs.length > 0 && jobs.every(([, j]) => {
+    const effective = j.permissions !== void 0 ? j.permissions : doc.permissions;
+    if (effective !== void 0 && !isWriteAll(effective)) return true;
+    return typeof j.uses === "string" && calledScoped(j.uses, baseOf(key), { files, reusable }, chain, depth + 1);
+  });
+}
+function scanFindings(files, { repo = null, reusable = /* @__PURE__ */ new Map() } = {}) {
+  const scans = [...files].map(([path, text]) => {
+    const scan = scanWorkflow(text);
+    const jobs = scan.unscoped.length ? parseWorkflow(text).jobs || {} : {};
+    const unscoped2 = scan.unscoped.filter((id) => !(jobs[id] && typeof jobs[id].uses === "string" && calledScoped(jobs[id].uses, null, { files, reusable })));
+    return { path, ...scan, unscoped: unscoped2 };
+  }).filter((s) => s.parsed);
+  const F = [];
+  const unpinned = scans.flatMap((s) => s.unpinned.map((u) => ({ ...u, path: s.path })));
+  if (unpinned.length) {
+    const [owner, name] = String(repo || "").toLowerCase().split("/");
+    const whose = (u) => {
+      const [o, r] = u.uses.toLowerCase().split("@")[0].split("/");
+      if (owner && o === owner && r === name && u.step === void 0) return "self";
+      if (owner && o === owner) return "owner";
+      return u.firstParty ? "github" : "third";
+    };
+    const by = { third: [], github: [], owner: [], self: [] };
+    for (const u of unpinned) by[whose(u)].push(u);
+    const unique = (xs) => [...new Set(xs.map((u) => u.uses))];
+    const refs = (xs, n = 5) => list(unique(xs), n).split("; ").join(", ");
+    const paths = [...new Set(unpinned.map((u) => u.path))];
+    const parts = [];
+    if (by.third.length) parts.push(`third-party: ${refs(by.third)}`);
+    if (by.owner.length) parts.push(`owned by ${owner}: ${refs(by.owner, 3)}`);
+    if (by.github.length) parts.push(`GitHub's own: ${refs(by.github, 3)}`);
+    if (by.self.length) parts.push(`this repository's own reusable workflow${by.self.length === 1 ? "" : "s"}, at a branch or tag (called locally, ./.github/workflows/..., it runs from the caller's commit and needs no pin): ${refs(by.self, 3)}`);
+    const first = by.third[0] || by.owner[0] || by.github[0] || by.self[0];
+    const [ref, tag] = first.uses.split("@");
+    const localPath = whose(first) === "self" ? ref.split("/").slice(2).join("/") : null;
+    F.push({
+      saving: 0,
+      unit: "risk",
+      confidence: "confirmed",
+      what: "actions not pinned to a commit",
+      workflow: where(paths),
+      evidence: `${unpinned.length} action reference${unpinned.length === 1 ? "" : "s"} ${unpinned.length === 1 ? "is" : "are"} pinned to a tag or branch, which can be moved to other code by whoever controls that repository; ${parts.join("; ")}`,
+      fix: "pin each to the full 40-character commit SHA of the release it means, with the tag in a comment, and let Dependabot or Renovate propose new pins as releases come" + (by.self.length ? "; call this repository's own reusable workflows locally (uses: ./.github/workflows/...), which GitHub runs from the caller's commit" : ""),
+      tradeoff: "a new release becomes a pull request to review instead of arriving silently with a moved tag",
+      // A reusable workflow is called by a job (`uses:` under the job), not by a step.
+      example: localPath ? `uses: ./${localPath}   # runs from the caller's commit, nothing to pin` : `- uses: ${ref}@<full 40-character commit SHA>  # ${tag}`
+    });
+  }
+  const injections = scans.flatMap((s) => s.injections.map((x) => ({ ...x, path: s.path })));
+  if (injections.length) {
+    F.push({
+      saving: 0,
+      unit: "risk",
+      confidence: "confirmed",
+      what: "untrusted input in a script",
+      workflow: where([...new Set(injections.map((x) => x.path))]),
+      evidence: `${list(injections.map((x) => `${x.path} job ${x.job}, ${x.step}: ${x.expression}`), 4)}; the expression is pasted into the script before it runs, so a title, branch name or comment written as shell code runs as shell code`,
+      fix: 'pass the value through an environment variable and read the variable, quoted, where the expression was ("$VAR" in bash, $env:VAR in PowerShell, process.env.VAR in github-script, os.environ in python), so the shell reads it as data. ' + (injections.some((x) => x.lang === "cmd") ? "cmd expands %VAR% before it parses the line, so a variable is no safer there: run that step in bash or pwsh. " : "") + "The variable is only data while nothing parses it again: not inside a command string (bash -c, eval, ssh, a github-script exec), a program (awk, sed, jq), or an option that runs a program (tar --checkpoint-action, git --upload-pack). Written to $GITHUB_ENV or $GITHUB_OUTPUT, a newline in it sets another variable: write it with a random multiline delimiter (NAME<<DELIM … DELIM). Never write it to $GITHUB_PATH, which takes one path per line and has no delimiter: every line would join PATH. Where it is a command's argument, put -- before it so a leading dash is not read as an option",
+      tradeoff: "none to speak of: the step reads the same value, and only the shell no longer executes it",
+      example: patternExample(injections.find((x) => x.lang !== "cmd") || injections[0])
+    });
+  }
+  const writeAll = scans.filter((s) => s.writeAll.length);
+  const unscoped = scans.filter((s) => s.unscoped.length);
+  if (writeAll.length || unscoped.length) {
+    const confirmed = writeAll.length > 0;
+    const parts = [];
+    if (writeAll.length) parts.push(`write-all in ${list(writeAll.map((s) => `${s.path} (${s.writeAll.join(", ")})`), 4)}`);
+    if (unscoped.length) parts.push(`no permissions block for ${list(unscoped.map((s) => `${s.path} (job${s.unscoped.length === 1 ? "" : "s"} ${list(s.unscoped, 4)})`), 4)}, so ${unscoped.length === 1 && unscoped[0].unscoped.length === 1 ? "that job gets" : "those jobs get"} the repository's default token, which is write access on many repositories created before February 2023`);
+    F.push({
+      saving: 0,
+      unit: "risk",
+      confidence: confirmed ? "confirmed" : "inferred",
+      what: "job token wider than the job",
+      workflow: where([...new Set([...writeAll, ...unscoped].map((s) => s.path))]),
+      evidence: `${parts.join("; ")}: a compromised step can use the token to push, release or change settings`,
+      fix: "set a read-only default at the top of each workflow and grant each job only what it uses",
+      tradeoff: "a job that needs more (a release, a comment, a package) must name it, so a missing grant shows as a 403 the first time it runs",
+      example: "permissions:\n  contents: read\njobs:\n  release:\n    permissions:\n      contents: write   # only the job that publishes"
+    });
+  }
+  return F;
+}
+
+// src/fix.mjs
+var PR_TRIGGERS = ["pull_request", "pull_request_target"];
+var CONTEXT = 3;
+var PLAIN_PATH = /^[A-Za-z0-9_.-]+(?:\/[A-Za-z0-9_.-]+)*$/;
+var PLAIN_TAG = /^[A-Za-z0-9_][A-Za-z0-9_.+/-]*$/;
+var NAME = /^[A-Za-z0-9_.-]+$/;
+var MAX_PATCH_BYTES = 512 * 1024;
+var MAX_PATCH_ALIASES = 1e3;
+var READ = { logLevel: "error", uniqueKeys: false };
+var VALUE = { maxAliasCount: -1 };
+function cancelBlock(unit) {
+  const pad = " ".repeat(unit);
+  return ["concurrency:", `${pad}group: ${CANCEL_GROUP}`, `${pad}cancel-in-progress: true`];
+}
+var lineStart = (text, offset) => text.lastIndexOf("\n", offset - 1) + 1;
+function lineStarts(text) {
+  const starts = [0];
+  for (let i = text.indexOf("\n"); i !== -1; i = text.indexOf("\n", i + 1)) starts.push(i + 1);
+  return starts;
+}
+function lineAt(starts, offset) {
+  let lo = 0;
+  let hi = starts.length - 1;
+  while (lo < hi) {
+    const mid = lo + hi + 1 >> 1;
+    if (starts[mid] <= offset) lo = mid;
+    else hi = mid - 1;
+  }
+  return lo;
+}
+function linesOf(text) {
+  const finalNewline = text.endsWith("\n");
+  const lines = text.split("\n");
+  if (finalNewline) lines.pop();
+  return { lines, finalNewline };
+}
+function ordered(edits, count) {
+  const sorted = edits.map((e, i) => ({ ...e, i })).sort((a, b) => a.at - b.at || a.remove - b.remove || a.i - b.i);
+  let end = 0;
+  for (const e of sorted) {
+    if (!Number.isInteger(e.at) || !Number.isInteger(e.remove) || e.remove < 0 || e.at < end || e.at >= count || e.at + e.remove > count) throw new Error("edits overlap or reach past the file");
+    end = e.at + e.remove;
+  }
+  return sorted;
+}
+function applyEdits(text, edits) {
+  const { lines, finalNewline } = linesOf(text);
+  const out = [];
+  let i = 0;
+  for (const e of ordered(edits, lines.length)) {
+    while (i < e.at) out.push(lines[i++]);
+    out.push(...e.add);
+    i += e.remove;
+  }
+  while (i < lines.length) out.push(lines[i++]);
+  return out.join("\n") + (finalNewline ? "\n" : "");
+}
+function editsPatch(path, text, edits) {
+  const { lines, finalNewline } = linesOf(text);
+  const sorted = ordered(edits, lines.length);
+  const hunks = [];
+  for (const e of sorted) {
+    const last2 = hunks[hunks.length - 1];
+    if (last2 && e.at - last2.end <= 2 * CONTEXT) {
+      last2.edits.push(e);
+      last2.end = e.at + e.remove;
+    } else hunks.push({ edits: [e], end: e.at + e.remove });
+  }
+  const out = [`diff --git a/${path} b/${path}`, `--- a/${path}`, `+++ b/${path}`];
+  const open = (i) => !finalNewline && i === lines.length - 1;
+  const mark = "\\ No newline at end of file";
+  let delta = 0;
+  for (const h of hunks) {
+    const from = Math.max(0, h.edits[0].at - CONTEXT);
+    const to = Math.min(lines.length, h.end + CONTEXT);
+    const body = [];
+    let added = 0;
+    let removed = 0;
+    let i = from;
+    const keep = () => {
+      body.push(` ${lines[i]}`);
+      if (open(i)) body.push(mark);
+      i += 1;
+    };
+    for (const e of h.edits) {
+      while (i < e.at) keep();
+      for (let k = 0; k < e.remove; k += 1) {
+        body.push(`-${lines[i]}`);
+        if (open(i)) body.push(mark);
+        i += 1;
+        removed += 1;
+      }
+      for (const l of e.add) body.push(`+${l}`);
+      added += e.add.length;
+      if (e.remove && e.add.length && i === lines.length && !finalNewline) body.push(mark);
+    }
+    while (i < to) keep();
+    const oldCount = to - from;
+    out.push(`@@ -${from + 1},${oldCount} +${from + 1 + delta},${oldCount - removed + added} @@`, ...body);
+    delta += added - removed;
+  }
+  return `${out.join("\n")}
+`;
+}
+function documentOf(text) {
+  const docs = (0, import_yaml2.parseAllDocuments)(text, READ);
+  if (docs.length !== 1) return { refused: "the file holds more than one YAML document" };
+  const doc = docs[0];
+  if (doc.errors.length) return { refused: "the file does not parse as YAML" };
+  let aliases = 0;
+  let twice = false;
+  (0, import_yaml2.visit)(doc, {
+    Alias() {
+      aliases += 1;
+      return aliases > MAX_PATCH_ALIASES ? import_yaml2.visit.BREAK : void 0;
+    },
+    Map(_, map) {
+      const seen = /* @__PURE__ */ new Set();
+      for (const pair of map.items) {
+        if (!(0, import_yaml2.isScalar)(pair.key)) continue;
+        if (seen.has(pair.key.value)) {
+          twice = true;
+          return import_yaml2.visit.BREAK;
+        }
+        seen.add(pair.key.value);
+      }
+      return void 0;
+    }
+  });
+  if (twice) return { refused: "the file does not parse as YAML" };
+  if (aliases > MAX_PATCH_ALIASES) return { refused: `the file has more than ${MAX_PATCH_ALIASES} YAML aliases, too many to plan a patch for` };
+  return { doc };
+}
+var last = { text: null, read: null };
+function sourceOf(text) {
+  if (last.text === text) return last.read;
+  const read = (() => {
+    const { doc, refused } = documentOf(text);
+    if (refused) return { refused };
+    let js;
+    try {
+      js = doc.toJS(VALUE);
+    } catch {
+      return { refused: "the file does not read as a workflow (an alias that resolves to nothing, or to itself)" };
+    }
+    try {
+      unshared(js);
+    } catch {
+      return { refused: "the file's YAML aliases repeat a value at too many places, or inside itself, to check a patch against" };
+    }
+    return { doc, js };
+  })();
+  last = { text, read };
+  return read;
+}
+function readable(path, text) {
+  const no = (refused2) => ({ refused: refused2 });
+  if (!PLAIN_PATH.test(String(path)) || String(path).split("/").some((s) => s === "." || s === "..")) return no("the file's name has characters a patch header cannot carry as they are");
+  if (typeof text !== "string" || !text.trim()) return no("the workflow file was not read");
+  if (Buffer.byteLength(text, "utf8") > MAX_PATCH_BYTES) return no(`the file is longer than ${MAX_PATCH_BYTES / 1024} KB, too long to plan a patch for`);
+  const { doc, js, refused } = sourceOf(text);
+  if (refused) return no(refused);
+  const top = doc.contents;
+  if (!(0, import_yaml2.isMap)(top) || top.flow) return no("the top level is not a block mapping");
+  return { doc, top, js };
+}
+var keyOf = (pair) => (0, import_yaml2.isScalar)(pair.key) ? pair.key.value : void 0;
+var pairOf = (map, name) => (0, import_yaml2.isMap)(map) ? map.items.find((p) => keyOf(p) === name) : void 0;
+function unshared(v, budget = { left: MAX_PATCH_BYTES }, above = /* @__PURE__ */ new Set()) {
+  budget.left -= 1;
+  if (budget.left < 0) throw new Error("more values than a file writes out");
+  if (v === null || typeof v !== "object") return v;
+  const plain2 = Array.isArray(v) || [Object.prototype, null].includes(Object.getPrototypeOf(v));
+  if (!plain2 || above.has(v)) throw new Error("not a plain value");
+  above.add(v);
+  const out = Array.isArray(v) ? v.map((x) => unshared(x, budget, above)) : Object.fromEntries(Object.entries(v).map(([k, x]) => [k, unshared(x, budget, above)]));
+  above.delete(v);
+  return out;
+}
+function setAt(js, path, value) {
+  let at = js;
+  for (const k of path.slice(0, -1)) {
+    if (at === null || typeof at !== "object" || !Object.hasOwn(at, k)) throw new Error("no such path");
+    at = at[k];
+  }
+  if (at === null || typeof at !== "object") throw new Error("no such path");
+  at[path[path.length - 1]] = value;
+}
+function patched(text, plans) {
+  try {
+    const want = unshared(sourceOf(text).js);
+    for (const p of plans) p.apply(want);
+    const after = applyEdits(text, plans.flatMap((p) => p.edits));
+    const again = documentOf(after).doc;
+    return again && isDeepStrictEqual(again.toJS(VALUE), want) ? after : null;
+  } catch {
+    return null;
+  }
+}
+function cancelPlan(text, { top, js }) {
+  const no = (refused) => ({ refused });
+  if (pairOf(top, "concurrency")) return no("the workflow already has a concurrency setting; add cancel-in-progress to it by hand");
+  const triggers = triggersOf(js);
+  if (triggers.includes("workflow_call")) return no("a reusable workflow (workflow_call): a concurrency group here also binds the runs that call it");
+  if (!triggers.some((t) => PR_TRIGGERS.includes(t))) return no("no pull request trigger");
+  const jobs = pairOf(top, "jobs");
+  const at = jobs?.key?.range?.[0];
+  if (!Number.isInteger(at) || lineStart(text, at) !== at) return no("no top-level jobs key at the start of a line to place the group before");
+  let offset = at;
+  for (; ; ) {
+    if (offset === 0) break;
+    const prev = lineStart(text, offset - 1);
+    if (!/^#/.test(text.slice(prev, offset))) break;
+    offset = prev;
+  }
+  const first = (0, import_yaml2.isMap)(jobs.value) ? jobs.value.items[0]?.key?.range?.[0] : null;
+  const unit = Number.isInteger(first) && first - lineStart(text, first) > 0 ? first - lineStart(text, first) : 2;
+  const cr = text.slice(0, at).endsWith("\r\n") || /\r\n/.test(text) ? "\r" : "";
+  return {
+    edits: [{ at: lineAt(lineStarts(text), offset), remove: 0, add: [...cancelBlock(unit), ""].map((l) => `${l}${cr}`) }],
+    apply: (js2) => {
+      js2.concurrency = { group: CANCEL_GROUP, "cancel-in-progress": true };
+    }
+  };
+}
+function pinTarget(uses, { self = null, call: call2 = false } = {}) {
+  const u = parseUses(uses);
+  if (!u || u.pinned) return null;
+  const repo = u.name.split("/")[0];
+  if (![u.owner, repo].every((s) => NAME.test(s) && s !== "." && s !== "..")) return { reason: "not an owner/repository reference" };
+  const full = `${u.owner}/${repo}`.toLowerCase();
+  if (call2 && self && full === String(self).toLowerCase()) return { reason: "this repository's own reusable workflow: call it locally (uses: ./.github/workflows/...), which runs from the caller's commit" };
+  if (!PLAIN_TAG.test(u.ref) || u.ref.includes("..") || u.ref.includes("//") || /[/.]$/.test(u.ref)) return { reason: "a ref with characters outside a plain tag name" };
+  return { key: `${full}@${u.ref}`, owner: u.owner, repo, ref: u.ref };
+}
+function pinTargets(files, { self = null } = {}) {
+  const out = /* @__PURE__ */ new Map();
+  for (const text of files.values()) {
+    for (const u of scanWorkflow(text).unpinned) {
+      const t = pinTarget(u.uses, { self, call: u.step === void 0 });
+      if (t && t.key && !out.has(t.key)) out.set(t.key, t);
+    }
+  }
+  return [...out.values()];
+}
+function pinPlan(text, { doc, top }, { pins = /* @__PURE__ */ new Map(), self = null } = {}) {
+  const anchors = /* @__PURE__ */ new Map();
+  const pointsAt = /* @__PURE__ */ new Map();
+  (0, import_yaml2.visit)(doc, {
+    Node(_, node) {
+      if ((0, import_yaml2.isAlias)(node)) pointsAt.set(node, anchors.get(node.source));
+      else if (node.anchor) anchors.set(node.anchor, node);
+    }
+  });
+  const followed = /* @__PURE__ */ new Set();
+  const through = (node) => {
+    if (!(0, import_yaml2.isAlias)(node)) return node;
+    followed.add(node);
+    return pointsAt.get(node);
+  };
+  const sites = [];
+  const jobsRaw = pairOf(top, "jobs")?.value;
+  const jobs = through(jobsRaw);
+  for (const jp of (0, import_yaml2.isMap)(jobs) ? jobs.items : []) {
+    const id = keyOf(jp);
+    const job = through(jp.value);
+    if (id === void 0 || !(0, import_yaml2.isMap)(job)) continue;
+    const viaJob = (0, import_yaml2.isAlias)(jobsRaw) || (0, import_yaml2.isAlias)(jp.value);
+    const add = (pair, path, call2, via, within) => {
+      if (pair) sites.push({ path, node: through(pair.value), call: call2, direct: !via && !(0, import_yaml2.isAlias)(pair.value), within });
+    };
+    add(pairOf(job, "uses"), ["jobs", String(id), "uses"], true, viaJob, [top, jobs, job]);
+    const stepsRaw = pairOf(job, "steps")?.value;
+    const steps = through(stepsRaw);
+    ((0, import_yaml2.isSeq)(steps) ? steps.items : []).forEach((raw, i) => {
+      const st = through(raw);
+      add(pairOf(st, "uses"), ["jobs", String(id), "steps", i, "uses"], false, viaJob || (0, import_yaml2.isAlias)(stepsRaw) || (0, import_yaml2.isAlias)(raw), [top, jobs, job, steps, st]);
+    });
+  }
+  const repeated = /* @__PURE__ */ new Set();
+  for (const [alias, node] of pointsAt) if (!followed.has(alias)) repeated.add(node);
+  const { lines } = linesOf(text);
+  const starts = lineStarts(text);
+  const editedLines = /* @__PURE__ */ new Set();
+  const edits = [];
+  const edited = /* @__PURE__ */ new Map();
+  const pinned = /* @__PURE__ */ new Map();
+  const left = /* @__PURE__ */ new Map();
+  const leftUses = /* @__PURE__ */ new Set();
+  const leave = (uses, reason) => {
+    left.set(`${uses}\0${reason}`, { uses, reason });
+    leftUses.add(uses);
+  };
+  const usesOf = (s) => (0, import_yaml2.isScalar)(s.node) && typeof s.node.value === "string" ? s.node.value : null;
+  for (const s of sites.filter((x) => x.direct)) {
+    const uses = usesOf(s);
+    const target = uses === null ? null : pinTarget(uses, { self, call: s.call });
+    if (!target) continue;
+    if (target.reason) {
+      leave(uses, target.reason);
+      continue;
+    }
+    const pin = pins.get(target.key);
+    if (!pin || !/^[0-9a-f]{40}$/.test(String(pin.sha))) {
+      leave(uses, pin && pin.reason ? pin.reason : "its tag was not resolved");
+      continue;
+    }
+    if ([s.node, ...s.within].some((n) => repeated.has(n))) {
+      leave(uses, "behind a YAML anchor that another value in the file repeats: the pin would change that value too");
+      continue;
+    }
+    const u = parseUses(uses);
+    if (uses !== `${u.owner}/${u.name}@${u.ref}`) {
+      leave(uses, "written with space or a line end inside the value");
+      continue;
+    }
+    const [start, end] = s.node.range || [];
+    const src = Number.isInteger(start) ? text.slice(start, end) : "";
+    const quoted = s.node.type === "QUOTE_DOUBLE" || s.node.type === "QUOTE_SINGLE";
+    const literal = s.node.type === "PLAIN" ? src === uses : quoted && src.length === uses.length + 2 && src.slice(1, -1) === uses;
+    if (!literal) {
+      leave(uses, "written as a block scalar, over several lines or with escapes");
+      continue;
+    }
+    const at = lineAt(starts, start);
+    if (editedLines.has(at)) {
+      leave(uses, "on a line with another reference");
+      continue;
+    }
+    const whole = lines[at];
+    const cr = whole.endsWith("\r") ? "\r" : "";
+    const stop = whole.length - cr.length;
+    const from = start - starts[at];
+    let next = from + src.length;
+    while (next < stop && /\s/.test(whole[next])) next += 1;
+    const comment = next < stop && whole[next] === "#" && next > from + src.length;
+    if (next < stop && !comment) {
+      leave(uses, "inside a flow mapping ({ }), where the tag cannot follow it as a comment");
+      continue;
+    }
+    const trailing = whole.slice(from + src.length, stop);
+    const said = comment ? whole.slice(next + 1, stop).trimStart() : "";
+    const named = comment && said.startsWith(u.ref) && !/[A-Za-z0-9_.+/-]/.test(said.charAt(u.ref.length));
+    const tail = !comment ? ` # ${u.ref}` : named ? trailing : ` # ${u.ref} ${trailing.trimStart()}`;
+    const value = `${u.owner}/${u.name}@${pin.sha}`;
+    const quote = quoted ? src[0] : "";
+    edits.push({ at, remove: 1, add: [`${whole.slice(0, from)}${quote}${value}${quote}${tail}${cr}`] });
+    editedLines.add(at);
+    edited.set(s.node, value);
+    pinned.set(uses, { uses, sha: pin.sha });
+  }
+  for (const s of sites.filter((x) => !x.direct && !edited.has(x.node))) {
+    const uses = usesOf(s);
+    const target = uses === null ? null : pinTarget(uses, { self, call: s.call });
+    if (target && !leftUses.has(uses)) leave(uses, target.reason || "written through a YAML alias: pin the value where its anchor is");
+  }
+  const editedAt = /* @__PURE__ */ new Map();
+  for (const x of sites) {
+    if (edited.has(x.node)) editedAt.set(usesOf(x), (editedAt.get(usesOf(x)) || 0) + 1);
+  }
+  const scanned = /* @__PURE__ */ new Map();
+  for (const u of scanWorkflow(text).unpinned) scanned.set(u.uses, (scanned.get(u.uses) || 0) + 1);
+  for (const [uses, count] of scanned) {
+    if (!leftUses.has(uses) && count > (editedAt.get(uses) || 0)) leave(uses, "not reached by the patch (outside a job's steps)");
+  }
+  const meta = { pinned: [...pinned.values()], references: edits.length, left: [...left.values()] };
+  if (!edits.length) return { refused: meta.left.length ? "no reference in this file is one the patch can pin" : "no unpinned reference found where the patch looks (a job's uses, or a step's)", ...meta };
+  const changes = sites.filter((x) => edited.has(x.node)).map((x) => ({ path: x.path, value: edited.get(x.node) }));
+  return { edits, apply: (js) => {
+    for (const c of changes) setAt(js, c.path, c.value);
+  }, ...meta };
+}
+function timeoutPlan(text, { top }, { jobs = [] } = {}) {
+  const { lines } = linesOf(text);
+  const starts = lineStarts(text);
+  const map = pairOf(top, "jobs")?.value;
+  const byId = new Map(((0, import_yaml2.isMap)(map) ? map.items : []).filter((p) => keyOf(p) !== void 0).map((p) => [String(keyOf(p)), p]));
+  const taken = /* @__PURE__ */ new Set();
+  const edits = [];
+  const changes = [];
+  const set = [];
+  const left = [];
+  for (const want of jobs) {
+    const leave = (reason) => left.push({ job: String(want.id), reason });
+    if (!Number.isInteger(want.minutes) || want.minutes < 1) {
+      leave("no whole number of minutes to set");
+      continue;
+    }
+    const jp = byId.get(String(want.id));
+    if (!jp || !(0, import_yaml2.isMap)(jp.value) || jp.value.flow) {
+      leave("the job is not written as a block mapping in this file");
+      continue;
+    }
+    if (pairOf(jp.value, "timeout-minutes")) {
+      leave("it has a timeout-minutes already: tighten it by hand");
+      continue;
+    }
+    if (jp.value.anchor) {
+      leave("the job is written with a YAML anchor: a limit set on it would reach every job that repeats it");
+      continue;
+    }
+    if (want.skip) {
+      leave(String(want.skip));
+      continue;
+    }
+    const key = pairOf(jp.value, "steps")?.key?.range?.[0];
+    const indent = Number.isInteger(key) ? text.slice(starts[lineAt(starts, key)], key) : null;
+    if (indent === null || indent.trim()) {
+      leave("no steps key at the start of a line to place the limit before");
+      continue;
+    }
+    let at = lineAt(starts, key);
+    const cr = lines[at].endsWith("\r") ? "\r" : "";
+    while (at > 0 && lines[at - 1].startsWith(`${indent}#`)) at -= 1;
+    if (taken.has(at)) {
+      leave("on a line another job's limit already goes before");
+      continue;
+    }
+    taken.add(at);
+    edits.push({ at, remove: 0, add: [`${indent}timeout-minutes: ${want.minutes}${cr}`] });
+    changes.push({ path: ["jobs", String(keyOf(jp)), "timeout-minutes"], value: want.minutes });
+    set.push({ job: String(want.id), minutes: want.minutes });
+  }
+  if (!edits.length) return { refused: "no job in this file is one the patch can set a limit on", jobs: [], left };
+  return { edits, apply: (js) => {
+    for (const c of changes) setAt(js, c.path, c.value);
+  }, jobs: set, left };
+}
+var PLANS = { cancel: cancelPlan, pins: pinPlan, timeouts: timeoutPlan };
+var UNCHECKED = "the patched file does not read as the workflow plus the change; left for a hand edit";
+function planFix(kind, path, text, opts = {}) {
+  try {
+    const file = readable(path, text);
+    if (file.refused) return { path, refused: file.refused };
+    const plan = PLANS[kind](text, file, opts);
+    if (plan.refused) return { path, ...plan };
+    return patched(text, [plan]) === null ? { path, refused: UNCHECKED } : { path, ...plan };
+  } catch {
+    return { path, refused: "the patch could not be built from this file; left for a hand edit" };
+  }
+}
+function filePatch(path, text, plans) {
+  const kept = [];
+  const dropped = [];
+  for (const p of plans) {
+    if (patched(text, [...kept, p]) === null) dropped.push(p);
+    else kept.push(p);
+  }
+  return { patch: kept.length ? editsPatch(path, text, kept.flatMap((p) => p.edits)) : null, kept, dropped };
+}
+function offeredFix(text, { edits, apply, ...plan }) {
+  if (plan.refused) return plan;
+  const { path, ...what } = plan;
+  return { path, patch: editsPatch(path, text, edits), ...what };
+}
+
 // src/collect.mjs
 var encodePath = (path) => String(path).split("/").map(encodeURIComponent).join("/");
 var MAX_REUSABLE_READS = 12;
+var MAX_PIN_READS = 60;
 var DUP_RUNS_PER_KIND = 2;
 var RERUNS_PER_WORKFLOW = 3;
 var PULL_REQUEST_EVENTS = /* @__PURE__ */ new Set(["pull_request", "pull_request_target"]);
@@ -8922,7 +9843,7 @@ function groupRuns(runs, names = /* @__PURE__ */ new Map()) {
   for (const g of labelled) out.set(taken.get(g.name) > 1 && g.path ? `${g.name} (${g.path})` : g.name, g.rs);
   return out;
 }
-async function collect(client, repo, { days = 7, perWorkflow = 5, perOutcome = 2, workflows = 8, only = [], now = /* @__PURE__ */ new Date(), maxPages: askedPages = 5, maxScanFiles = 30, logs = true, artifacts = true, maxLogBytes = 8 * 1048576, maxArtifactBytes = 8 * 1048576, onProgress = () => {
+async function collect(client, repo, { days = 7, perWorkflow = 5, perOutcome = 2, workflows = 8, only = [], now = /* @__PURE__ */ new Date(), maxPages: askedPages = 5, maxScanFiles = 30, logs = true, artifacts = true, pins: resolvePins = false, maxLogBytes = 8 * 1048576, maxArtifactBytes = 8 * 1048576, onProgress = () => {
 } } = {}) {
   const asked = Math.floor(Number(askedPages));
   const maxPages = Number.isFinite(asked) ? Math.max(1, Math.min(10, asked)) : 1;
@@ -9191,7 +10112,26 @@ async function collect(client, repo, { days = 7, perWorkflow = 5, perOutcome = 2
   const lockfiles = LOCKFILES.filter((f) => names.has(f)).sort();
   onProgress("reading merge gates");
   const gates = await collectGates(client, repo, { runs, byWf, defaultBranch, rootNames: Array.isArray(rootListing) ? names : null, jobsRaw, settle, settled });
-  return { runs, byWf, samples, sampleRunIds, outcomeSamples, dupSamples, rerunSamples, scanFiles, reusableFiles, scanned, coveredDays, truncated, since, files, lockfiles, defaultBranch, visibility, gates, only: wanted.length ? only : [], onlyMissing };
+  let pins = null;
+  if (resolvePins && typeof client.getSha === "function") {
+    onProgress("resolving action tags");
+    pins = /* @__PURE__ */ new Map();
+    const targets = pinTargets(scanFiles, { self: repo });
+    for (const t of targets.slice(MAX_PIN_READS)) pins.set(t.key, { reason: `its tag was not resolved (more than ${MAX_PIN_READS} distinct references)` });
+    await Promise.all(targets.slice(0, MAX_PIN_READS).map(async (t) => {
+      try {
+        const sha = await client.getSha(`repos/${t.owner}/${t.repo}/commits/refs/tags/${encodePath(t.ref)}`);
+        if (sha === null) pins.set(t.key, { reason: `${t.owner}/${t.repo} was not found, or the token cannot read it` });
+        else if (/^[0-9a-f]{40}$/.test(String(sha).trim())) pins.set(t.key, { sha: String(sha).trim() });
+        else pins.set(t.key, { reason: "its tag could not be read" });
+      } catch (e) {
+        if (e instanceof RateLimitError) pins.set(t.key, { reason: "its tag was not resolved (the API calls kept in reserve were reached)" });
+        else if (e instanceof GitHubError && e.status === 422) pins.set(t.key, { reason: "not a tag there (a branch, or a tag that is gone): pin the release it means" });
+        else pins.set(t.key, { reason: "its tag could not be read" });
+      }
+    }));
+  }
+  return { runs, byWf, samples, sampleRunIds, outcomeSamples, dupSamples, rerunSamples, scanFiles, reusableFiles, pins, scanned, coveredDays, truncated, since, files, lockfiles, defaultBranch, visibility, gates, only: wanted.length ? only : [], onlyMissing };
 }
 var PR_EVENTS = /* @__PURE__ */ new Set(["pull_request", "pull_request_target", "merge_group"]);
 var RENOVATE_FILES = ["renovate.json", "renovate.json5", ".renovaterc", ".renovaterc.json", ".renovaterc.json5"];
@@ -9315,332 +10255,10 @@ function countBy(items, key) {
   return out;
 }
 
-// src/scans.mjs
-var FIRST_PARTY = /* @__PURE__ */ new Set(["actions", "github"]);
-function parseUses(uses) {
-  const s = String(uses ?? "").trim();
-  if (!s || s.startsWith("./") || s.startsWith("../") || s.startsWith("docker://")) return null;
-  const m = /^([A-Za-z0-9_.-]+)\/([A-Za-z0-9_./-]+)@(.+)$/.exec(s);
-  if (!m) return null;
-  return { owner: m[1], name: m[2], ref: m[3], pinned: /^[0-9a-f]{40}$/i.test(m[3]), firstParty: FIRST_PARTY.has(m[1].toLowerCase()) };
-}
-var UNTRUSTED = new RegExp([
-  String.raw`github\.event\.(issue|pull_request|discussion)\.(title|body)`,
-  String.raw`github\.event\.(comment|review|review_comment)\.body`,
-  String.raw`github\.event\.pages(\.\*|\[[^\]]*\])\.page_name`,
-  String.raw`github\.event\.commits(\.\*|\[[^\]]*\])\.(message|(author|committer)\.(email|name))`,
-  String.raw`github\.event\.head_commit\.(message|(author|committer)\.(email|name))`,
-  String.raw`github\.event\.pull_request\.head\.(ref|label|repo\.(default_branch|description))`,
-  String.raw`github\.event\.workflow_run\.(head_branch|display_title|head_repository\.description|head_commit\.(message|(author|committer)\.(email|name))|pull_requests(\.\*|\[[^\]]*\])\.head\.ref)`,
-  String.raw`github\.head_ref`
-].map((p) => `(?:${p})`).join("|"), "i");
-var UNTRUSTED_PATHS = [
-  "github.event.issue.title",
-  "github.event.issue.body",
-  "github.event.pull_request.title",
-  "github.event.pull_request.body",
-  "github.event.discussion.title",
-  "github.event.discussion.body",
-  "github.event.comment.body",
-  "github.event.review.body",
-  "github.event.review_comment.body",
-  "github.event.pages.#.page_name",
-  "github.event.commits.#.message",
-  "github.event.commits.#.author.email",
-  "github.event.commits.#.author.name",
-  "github.event.commits.#.committer.email",
-  "github.event.commits.#.committer.name",
-  "github.event.head_commit.message",
-  "github.event.head_commit.author.email",
-  "github.event.head_commit.author.name",
-  "github.event.head_commit.committer.email",
-  "github.event.head_commit.committer.name",
-  "github.event.pull_request.head.ref",
-  "github.event.pull_request.head.label",
-  "github.event.pull_request.head.repo.default_branch",
-  "github.event.pull_request.head.repo.description",
-  "github.event.workflow_run.head_branch",
-  "github.event.workflow_run.display_title",
-  "github.event.workflow_run.head_commit.message",
-  "github.event.workflow_run.head_commit.author.email",
-  "github.event.workflow_run.head_commit.author.name",
-  "github.event.workflow_run.head_commit.committer.email",
-  "github.event.workflow_run.head_commit.committer.name",
-  "github.event.workflow_run.head_repository.description",
-  "github.event.workflow_run.pull_requests.#.head.ref",
-  "github.head_ref"
-].map((p) => p.split("."));
-function untrustedPath(path) {
-  const segs = path.split(".");
-  return UNTRUSTED_PATHS.some((u) => segs.length <= u.length && segs.every((seg, i) => seg === "*" || seg === u[i] || u[i] === "#" && /^\d+$/.test(seg)));
-}
-function pathOf(node) {
-  if (node.k === "ctx") return node.path[0];
-  if (node.k === "prop") {
-    const base = pathOf(node.of);
-    return base === null ? null : `${base}.${node.key}`;
-  }
-  if (node.k === "index") {
-    const base = pathOf(node.of);
-    if (base === null) return null;
-    const key = constantKey(node.key);
-    if (typeof key === "string") return `${base}.${key}`;
-    return typeof key === "number" ? `${base}[${key}]` : `${base}[?]`;
-  }
-  return null;
-}
-function constantKey(node) {
-  if (node.k === "lit") return node.v;
-  const readsContext = (n) => n.k === "ctx" || n.of && readsContext(n.of) || n.key && typeof n.key === "object" && readsContext(n.key) || n.args && n.args.some(readsContext) || n.a && readsContext(n.a) || n.b && readsContext(n.b);
-  if (readsContext(node)) return void 0;
-  try {
-    const v = evaluate(node, {});
-    return typeof v === "string" || typeof v === "number" ? v : void 0;
-  } catch {
-    return void 0;
-  }
-}
-var PASSES_TEXT = /* @__PURE__ */ new Set(["format", "join", "tojson", "fromjson"]);
-function flowingFields(node, env = /* @__PURE__ */ new Set()) {
-  const flow = (n) => flowingFields(n, env);
-  switch (node.k) {
-    case "ctx":
-    case "prop":
-    case "index": {
-      const spelled = pathOf(node);
-      if (spelled === null) return node.k === "ctx" ? [] : flow(node.of);
-      const path = spelled.toLowerCase();
-      if (path === "env" || path.startsWith("env.") || path.startsWith("env[")) {
-        const name = path.slice(4).replace(/^\[|\]$/g, "").split(/[.[]/)[0];
-        return !name || name === "*" || name === "?" ? env.size ? [path] : [] : env.has(name) ? [path] : [];
-      }
-      if (path.includes("[?]")) {
-        const before = path.slice(0, path.indexOf("[?]"));
-        return untrustedPath(before.replace(/\[[^\]]*\]/g, ".*")) ? [before] : [];
-      }
-      const norm = path.replace(/\[[^\]]*\]/g, ".*");
-      return untrustedPath(norm) ? [path] : [];
-    }
-    // a || b gives a when a is truthy, else b: either can be the result. a && b gives a only when a
-    // is falsy, and the only falsy text is the empty string, so only b's text can reach the result:
-    // in `title && 'yes' || 'no'` the title picks a branch and the result is always a literal.
-    case "||":
-      return [...flow(node.a), ...flow(node.b)];
-    case "&&":
-      return flow(node.b);
-    case "call":
-      return PASSES_TEXT.has(node.name) ? node.args.flatMap(flow) : [];
-    default:
-      return [];
-  }
-}
-function untrustedExpressions(script, { taintedEnv = /* @__PURE__ */ new Set() } = {}) {
-  const out = [];
-  for (const m of expressionSpans(script)) {
-    let fields;
-    try {
-      fields = flowingFields(parseExpr(m.body), taintedEnv);
-    } catch {
-      const hit = UNTRUSTED.exec(m.body);
-      fields = hit ? [hit[0].toLowerCase()] : [];
-    }
-    if (fields.length) out.push({ expression: m.expression, field: fields[0], fields, index: m.index });
-  }
-  return out;
-}
-function envNameFor(field) {
-  const parts = String(field).replace(/\[[^\]]*\]/g, "").split(".").filter((p) => p && p !== "*" && !/^\d+$/.test(p));
-  const last = parts.slice(-2).join("_").replace(/^pull_request_/, "PR_").replace(/^github_/, "");
-  const name = last.replace(/[^A-Za-z0-9]+/g, "_").replace(/^_+|_+$/g, "").toUpperCase();
-  return /^[A-Z_]/.test(name) ? name : `VALUE${name ? `_${name}` : ""}`;
-}
-function shellLang(shell, runsOn) {
-  if (shell !== void 0 && shell !== null) {
-    const first = String(shell).trim().split(/\s+/)[0].toLowerCase();
-    if (first === "bash" || first === "sh") return "posix";
-    if (first === "pwsh" || first === "powershell") return "pwsh";
-    if (first === "python" || first === "python3") return "python";
-    if (first === "cmd") return "cmd";
-    return null;
-  }
-  const labels = (Array.isArray(runsOn) ? runsOn : typeof runsOn === "string" ? [runsOn] : []).filter((l) => typeof l === "string").map((l) => l.toLowerCase());
-  if (!labels.length || labels.some((l) => l.includes("${{"))) return null;
-  if (labels.some((l) => l.startsWith("windows"))) return "pwsh";
-  if (labels.some((l) => /^(ubuntu|macos|linux)/.test(l))) return "posix";
-  return null;
-}
-function patternExample(x) {
-  const name = envNameFor(x.field);
-  const head = `# the pattern, not a drop-in edit: the expression moves to env, the script reads the variable
-- name: ${JSON.stringify(x.step)}
-  env:
-    ${name}: ${JSON.stringify(x.expression)}
-`;
-  const read = {
-    js: `  with:
-    script: |
-      // read process.env.${name} where the expression was`,
-    pwsh: `  run: |
-    # read $env:${name} where the expression was, e.g. Write-Host $env:${name}`,
-    posix: `  run: |
-    # read "$${name}" (in double quotes) where the expression was, e.g. echo "$${name}"`,
-    python: `  run: |
-    # read os.environ["${name}"] where the expression was (import os)`
-  }[x.lang];
-  if (x.lang === "cmd") return "";
-  if (!read) return `${head}  run: |
-    # read the variable as this step's shell does: "$${name}" in bash, $env:${name} in PowerShell`;
-  return head + read;
-}
-function envTaint(env, outer) {
-  const out = new Set(outer);
-  if (!env || typeof env !== "object" || Array.isArray(env)) return out;
-  for (const [name, value] of Object.entries(env)) {
-    const key = String(name).toLowerCase();
-    if (typeof value === "string" && untrustedExpressions(value, { taintedEnv: outer }).length) out.add(key);
-    else out.delete(key);
-  }
-  return out;
-}
-var isWriteAll = (p) => typeof p === "string" && p.trim().toLowerCase() === "write-all";
-function jobsOf2(doc) {
-  return Object.entries(doc.jobs || {}).filter(([, j]) => j && typeof j === "object");
-}
-function stepsOf2(job) {
-  return Array.isArray(job.steps) ? job.steps.filter((st) => st && typeof st === "object") : [];
-}
-function scanWorkflow(text) {
-  const doc = parseWorkflow(text);
-  const workflowEnv = envTaint(doc.env, /* @__PURE__ */ new Set());
-  const unpinned = [];
-  const injections = [];
-  for (const [id, job] of jobsOf2(doc)) {
-    const reusable = parseUses(job.uses);
-    if (reusable && !reusable.pinned) unpinned.push({ job: id, uses: String(job.uses), firstParty: reusable.firstParty });
-    stepsOf2(job).forEach((st, i) => {
-      const step = st.name ? String(st.name) : st.uses ? String(st.uses) : `step ${i + 1}`;
-      const ref = parseUses(st.uses);
-      if (ref && !ref.pinned) unpinned.push({ job: id, step, uses: String(st.uses), firstParty: ref.firstParty });
-      const scripts = [];
-      if (st.run !== void 0) {
-        const shell = st.shell ?? job.defaults?.run?.shell ?? doc.defaults?.run?.shell;
-        scripts.push({ script: st.run, lang: shellLang(shell, job["runs-on"]) });
-      }
-      const action = parseUses(st.uses);
-      const githubScript = action && action.owner.toLowerCase() === "actions" && action.name.toLowerCase() === "github-script";
-      if (githubScript && st.with && typeof st.with === "object") {
-        scripts.push({ script: st.with.script, lang: "js" });
-      }
-      const taintedEnv = envTaint(st.env, envTaint(job.env, workflowEnv));
-      for (const sc of scripts) {
-        for (const hit of untrustedExpressions(sc.script, { taintedEnv })) injections.push({ job: id, step, lang: sc.lang, ...hit });
-      }
-    });
-  }
-  const jobs = jobsOf2(doc);
-  const writeAll = isWriteAll(doc.permissions) ? ["(workflow)"] : jobs.filter(([, j]) => isWriteAll(j.permissions)).map(([id]) => id);
-  const unscoped = doc.permissions === void 0 ? jobs.filter(([, j]) => j.permissions === void 0).map(([id]) => id) : [];
-  return { unpinned, injections, writeAll, unscoped, parsed: Object.keys(doc).length > 0 };
-}
-var list = (xs, n = 5) => `${xs.slice(0, n).join("; ")}${xs.length > n ? ` and ${xs.length - n} more` : ""}`;
-var where = (paths) => paths.length === 1 ? paths[0] : `${paths.length} workflow files: ${list(paths, 4)}`;
-function calledScoped(uses, base, { files, reusable }, path = /* @__PURE__ */ new Set(), depth = 0) {
-  const key = callKey(uses, base);
-  if (!key || path.has(key) || depth >= MAX_CALL_DEPTH) return false;
-  const text = calledText(key, { files, remote: reusable });
-  if (typeof text !== "string") return false;
-  const doc = parseWorkflow(text);
-  const jobs = jobsOf2(doc);
-  const chain = /* @__PURE__ */ new Set([...path, key]);
-  return jobs.length > 0 && jobs.every(([, j]) => {
-    const effective = j.permissions !== void 0 ? j.permissions : doc.permissions;
-    if (effective !== void 0 && !isWriteAll(effective)) return true;
-    return typeof j.uses === "string" && calledScoped(j.uses, baseOf(key), { files, reusable }, chain, depth + 1);
-  });
-}
-function scanFindings(files, { repo = null, reusable = /* @__PURE__ */ new Map() } = {}) {
-  const scans = [...files].map(([path, text]) => {
-    const scan = scanWorkflow(text);
-    const jobs = scan.unscoped.length ? parseWorkflow(text).jobs || {} : {};
-    const unscoped2 = scan.unscoped.filter((id) => !(jobs[id] && typeof jobs[id].uses === "string" && calledScoped(jobs[id].uses, null, { files, reusable })));
-    return { path, ...scan, unscoped: unscoped2 };
-  }).filter((s) => s.parsed);
-  const F = [];
-  const unpinned = scans.flatMap((s) => s.unpinned.map((u) => ({ ...u, path: s.path })));
-  if (unpinned.length) {
-    const [owner, name] = String(repo || "").toLowerCase().split("/");
-    const whose = (u) => {
-      const [o, r] = u.uses.toLowerCase().split("@")[0].split("/");
-      if (owner && o === owner && r === name && u.step === void 0) return "self";
-      if (owner && o === owner) return "owner";
-      return u.firstParty ? "github" : "third";
-    };
-    const by = { third: [], github: [], owner: [], self: [] };
-    for (const u of unpinned) by[whose(u)].push(u);
-    const unique = (xs) => [...new Set(xs.map((u) => u.uses))];
-    const refs = (xs, n = 5) => list(unique(xs), n).split("; ").join(", ");
-    const paths = [...new Set(unpinned.map((u) => u.path))];
-    const parts = [];
-    if (by.third.length) parts.push(`third-party: ${refs(by.third)}`);
-    if (by.owner.length) parts.push(`owned by ${owner}: ${refs(by.owner, 3)}`);
-    if (by.github.length) parts.push(`GitHub's own: ${refs(by.github, 3)}`);
-    if (by.self.length) parts.push(`this repository's own reusable workflow${by.self.length === 1 ? "" : "s"}, at a branch or tag (called locally, ./.github/workflows/..., it runs from the caller's commit and needs no pin): ${refs(by.self, 3)}`);
-    const first = by.third[0] || by.owner[0] || by.github[0] || by.self[0];
-    const [ref, tag] = first.uses.split("@");
-    const localPath = whose(first) === "self" ? ref.split("/").slice(2).join("/") : null;
-    F.push({
-      saving: 0,
-      unit: "risk",
-      confidence: "confirmed",
-      what: "actions not pinned to a commit",
-      workflow: where(paths),
-      evidence: `${unpinned.length} action reference${unpinned.length === 1 ? "" : "s"} ${unpinned.length === 1 ? "is" : "are"} pinned to a tag or branch, which can be moved to other code by whoever controls that repository; ${parts.join("; ")}`,
-      fix: "pin each to the full 40-character commit SHA of the release it means, with the tag in a comment, and let Dependabot or Renovate propose new pins as releases come" + (by.self.length ? "; call this repository's own reusable workflows locally (uses: ./.github/workflows/...), which GitHub runs from the caller's commit" : ""),
-      tradeoff: "a new release becomes a pull request to review instead of arriving silently with a moved tag",
-      // A reusable workflow is called by a job (`uses:` under the job), not by a step.
-      example: localPath ? `uses: ./${localPath}   # runs from the caller's commit, nothing to pin` : `- uses: ${ref}@<full 40-character commit SHA>  # ${tag}`
-    });
-  }
-  const injections = scans.flatMap((s) => s.injections.map((x) => ({ ...x, path: s.path })));
-  if (injections.length) {
-    F.push({
-      saving: 0,
-      unit: "risk",
-      confidence: "confirmed",
-      what: "untrusted input in a script",
-      workflow: where([...new Set(injections.map((x) => x.path))]),
-      evidence: `${list(injections.map((x) => `${x.path} job ${x.job}, ${x.step}: ${x.expression}`), 4)}; the expression is pasted into the script before it runs, so a title, branch name or comment written as shell code runs as shell code`,
-      fix: 'pass the value through an environment variable and read the variable, quoted, where the expression was ("$VAR" in bash, $env:VAR in PowerShell, process.env.VAR in github-script, os.environ in python), so the shell reads it as data. ' + (injections.some((x) => x.lang === "cmd") ? "cmd expands %VAR% before it parses the line, so a variable is no safer there: run that step in bash or pwsh. " : "") + "The variable is only data while nothing parses it again: not inside a command string (bash -c, eval, ssh, a github-script exec), a program (awk, sed, jq), or an option that runs a program (tar --checkpoint-action, git --upload-pack). Written to $GITHUB_ENV or $GITHUB_OUTPUT, a newline in it sets another variable: write it with a random multiline delimiter (NAME<<DELIM … DELIM). Never write it to $GITHUB_PATH, which takes one path per line and has no delimiter: every line would join PATH. Where it is a command's argument, put -- before it so a leading dash is not read as an option",
-      tradeoff: "none to speak of: the step reads the same value, and only the shell no longer executes it",
-      example: patternExample(injections.find((x) => x.lang !== "cmd") || injections[0])
-    });
-  }
-  const writeAll = scans.filter((s) => s.writeAll.length);
-  const unscoped = scans.filter((s) => s.unscoped.length);
-  if (writeAll.length || unscoped.length) {
-    const confirmed = writeAll.length > 0;
-    const parts = [];
-    if (writeAll.length) parts.push(`write-all in ${list(writeAll.map((s) => `${s.path} (${s.writeAll.join(", ")})`), 4)}`);
-    if (unscoped.length) parts.push(`no permissions block for ${list(unscoped.map((s) => `${s.path} (job${s.unscoped.length === 1 ? "" : "s"} ${list(s.unscoped, 4)})`), 4)}, so ${unscoped.length === 1 && unscoped[0].unscoped.length === 1 ? "that job gets" : "those jobs get"} the repository's default token, which is write access on many repositories created before February 2023`);
-    F.push({
-      saving: 0,
-      unit: "risk",
-      confidence: confirmed ? "confirmed" : "inferred",
-      what: "job token wider than the job",
-      workflow: where([...new Set([...writeAll, ...unscoped].map((s) => s.path))]),
-      evidence: `${parts.join("; ")}: a compromised step can use the token to push, release or change settings`,
-      fix: "set a read-only default at the top of each workflow and grant each job only what it uses",
-      tradeoff: "a job that needs more (a release, a comment, a package) must name it, so a missing grant shows as a 403 the first time it runs",
-      example: "permissions:\n  contents: read\njobs:\n  release:\n    permissions:\n      contents: write   # only the job that publishes"
-    });
-  }
-  return F;
-}
-
 // src/gates.mjs
 var ACTIONS_APP = 15368;
 var isActionsCheck = (c) => c.integrationId === ACTIONS_APP;
-var PR_TRIGGERS = /* @__PURE__ */ new Set(["pull_request", "pull_request_target", "merge_group"]);
+var PR_TRIGGERS2 = /* @__PURE__ */ new Set(["pull_request", "pull_request_target", "merge_group"]);
 var CODE_SCANNERS = /^(github\/codeql-action\/(init|analyze)|returntocorp\/semgrep-action|semgrep\/semgrep-action|snyk\/actions\/(?!setup@)|sonarsource\/(sonarcloud-github-action|sonarqube-scan-action|sonarcloud-github-c-cpp|sonarqube-github-c-cpp)|bearer\/bearer-action)/i;
 var SCANNER_IMAGES = /* @__PURE__ */ new Set(["semgrep", "snyk", "sonar-scanner-cli", "bearer"]);
 var imageName = (image) => String(image || "").trim().toLowerCase().replace(/^docker:\/\//, "").split("/").pop().split(/[:@]/)[0];
@@ -9700,7 +10318,7 @@ function fileFacts(scanFiles, reusable = /* @__PURE__ */ new Map()) {
   const onPr = [];
   let codeql = false;
   const unread = /* @__PURE__ */ new Set();
-  const visit = (doc, base, seen, depth) => {
+  const visit2 = (doc, base, seen, depth) => {
     for (const job of Object.values(doc.jobs || {})) {
       if (!job || typeof job !== "object") continue;
       if (jobScansCode(job)) codeql = true;
@@ -9713,15 +10331,15 @@ function fileFacts(scanFiles, reusable = /* @__PURE__ */ new Map()) {
       if (seen.has(key) || depth >= MAX_CALL_DEPTH) continue;
       seen.add(key);
       const text = calledText(key, { files: scanFiles, remote: reusable });
-      if (typeof text === "string") visit(parseWorkflow(text), baseOf(key), seen, depth + 1);
+      if (typeof text === "string") visit2(parseWorkflow(text), baseOf(key), seen, depth + 1);
       else if (isRemoteKey(key)) unread.add(job.uses.trim());
     }
   };
   for (const [path, text] of scanFiles) {
     const doc = parseWorkflow(text);
     if (!Object.keys(doc).length) continue;
-    if (triggersOf(doc).some((t) => PR_TRIGGERS.has(t))) onPr.push(path);
-    visit(doc, null, /* @__PURE__ */ new Set(), 0);
+    if (triggersOf(doc).some((t) => PR_TRIGGERS2.has(t))) onPr.push(path);
+    visit2(doc, null, /* @__PURE__ */ new Set(), 0);
   }
   return { onPr, codeql, unread: [...unread].sort() };
 }
@@ -9840,226 +10458,6 @@ function gateFindings(gates, { scanFiles = /* @__PURE__ */ new Map(), reusable =
   return F;
 }
 
-// src/fix.mjs
-var import_yaml2 = __toESM(require_dist(), 1);
-import { isDeepStrictEqual } from "node:util";
-
-// src/advice.mjs
-var LOCK_OF = {
-  npm: "package-lock.json",
-  pnpm: "pnpm-lock.yaml",
-  yarn: "yarn.lock",
-  bun: "bun.lock",
-  uv: "uv.lock",
-  poetry: "poetry.lock",
-  pipenv: "Pipfile.lock",
-  pip: "requirements.txt",
-  go: "go.sum",
-  bundler: "Gemfile.lock",
-  cargo: "Cargo.lock"
-};
-function managerOf(installers = [], lockfiles = []) {
-  if (installers.length) return installers[0];
-  const byLock = Object.entries(LOCK_OF).find(([, lock]) => lockfiles.includes(lock) || lock === "bun.lock" && lockfiles.includes("bun.lockb"));
-  return byLock ? byLock[0] : "npm";
-}
-function cacheExample(manager, lockfiles = []) {
-  const committed = (name) => lockfiles.includes(name);
-  switch (manager) {
-    case "npm":
-      if (committed("package-lock.json")) return "# on the existing actions/setup-node step\nwith:\n  cache: npm";
-      return [
-        "# no lockfile is committed, so key the cache on package.json",
-        "- uses: actions/cache",
-        "  with:",
-        "    path: ~/.npm",
-        "    key: ${{ runner.os }}-npm-${{ hashFiles('**/package.json') }}",
-        "    restore-keys: ${{ runner.os }}-npm-"
-      ].join("\n");
-    case "pnpm":
-      return "# on the existing actions/setup-node step (after pnpm/action-setup)\nwith:\n  cache: pnpm";
-    case "yarn":
-      return "# on the existing actions/setup-node step\nwith:\n  cache: yarn";
-    case "uv":
-      return "# on the existing astral-sh/setup-uv step\nwith:\n  enable-cache: true";
-    case "poetry":
-      return "# on the existing actions/setup-python step (after installing poetry)\nwith:\n  cache: poetry";
-    case "pipenv":
-      return "# on the existing actions/setup-python step\nwith:\n  cache: pipenv";
-    case "pip":
-      return "# on the existing actions/setup-python step\nwith:\n  cache: pip";
-    case "go":
-      return "# on the existing actions/setup-go step (v4 and later cache unless told not to)\nwith:\n  cache: true\n  cache-dependency-path: go.sum";
-    case "bundler":
-      return "# on the existing ruby/setup-ruby step\nwith:\n  bundler-cache: true";
-    case "cargo":
-      return [
-        "- uses: actions/cache",
-        "  with:",
-        "    path: |",
-        "      ~/.cargo/registry",
-        "      ~/.cargo/git",
-        "      target",
-        "    key: ${{ runner.os }}-cargo-${{ hashFiles('**/Cargo.lock') }}"
-      ].join("\n");
-    case "bun":
-      return [
-        "- uses: actions/cache",
-        "  with:",
-        "    path: ~/.bun/install/cache",
-        `    key: \${{ runner.os }}-bun-\${{ hashFiles('**/${committed("bun.lockb") ? "bun.lockb" : "bun.lock"}') }}`
-      ].join("\n");
-    default:
-      return "";
-  }
-}
-var CANCEL_GROUP = "${{ github.workflow }}-${{ github.event_name }}-${{ github.event.pull_request.number || github.run_id }}";
-var CANCEL_OUTDATED = [
-  "concurrency:",
-  `  group: ${CANCEL_GROUP}`,
-  "  cancel-in-progress: true"
-].join("\n");
-function triggerExample(pushBranches = [], defaultBranch = null) {
-  const named = pushBranches.find((b) => b === "main" || b === "master");
-  const branch = defaultBranch || named;
-  if (branch) return `on:
-  push:
-    branches: [${JSON.stringify(branch)}]
-  pull_request:`;
-  return "on:\n  push:\n    branches: [DEFAULT-BRANCH]   # replace with the repository's default branch\n  pull_request:";
-}
-var ONE_RUN_PER_COMMIT = [
-  "concurrency:",
-  "  group: ${{ github.workflow }}-${{ github.event.pull_request.head.sha || github.sha }}",
-  "  cancel-in-progress: true"
-].join("\n");
-function checkoutAdvice(checkout = {}) {
-  const causes = [];
-  const lines = [];
-  if (checkout.fullHistory) {
-    causes.push("`fetch-depth: 0` fetches the whole history");
-    lines.push("  fetch-depth: 1   # or the few commits the job reads");
-  } else if (checkout.depth > 1) {
-    causes.push(`\`fetch-depth: ${checkout.depth}\` fetches ${checkout.depth} commits`);
-    lines.push(`  fetch-depth: 1   # or the fewest of the ${checkout.depth} commits the job reads`);
-  }
-  if (checkout.lfs) {
-    causes.push("`lfs: true` downloads every LFS object");
-    lines.push("  lfs: false       # in the jobs that do not read the LFS files");
-  }
-  if (checkout.submodules) {
-    causes.push("`submodules` clones each submodule");
-    lines.push("  submodules: false");
-  }
-  if (checkout.tags) {
-    causes.push("`fetch-tags: true` fetches every tag");
-    lines.push("  fetch-tags: false");
-  }
-  if (causes.length) return { causes, example: `# on the existing actions/checkout step
-with:
-${lines.join("\n")}` };
-  return {
-    causes,
-    // actions/checkout's sparse-checkout runs in cone mode by default, which takes directories only
-    // (git rejects a file path there) and always includes the files at the repository root.
-    example: "# on the existing actions/checkout step: fetch only the directories the job reads\n# (cone mode, the default: list directories; files at the root are always included)\nwith:\n  sparse-checkout: |\n    src\n    test"
-  };
-}
-var FORK_TO_HOSTED = "github.event.pull_request && github.event.pull_request.head.repo.full_name != github.repository && 'ubuntu-latest'";
-function forkGuardExample(runsOn) {
-  if (typeof runsOn === "string") {
-    const whole = /^\s*\$\{\{([\s\S]*)\}\}\s*$/.exec(runsOn);
-    if (whole) return `runs-on: \${{ ${FORK_TO_HOSTED} || (${whole[1].trim()}) }}`;
-    if (runsOn.includes("${{")) return "";
-    return `runs-on: \${{ ${FORK_TO_HOSTED} || '${runsOn.replace(/'/g, "''")}' }}`;
-  }
-  if (Array.isArray(runsOn) && runsOn.every((l) => typeof l === "string" && !l.includes("${{"))) {
-    return `runs-on: \${{ ${FORK_TO_HOSTED} || fromJSON('${JSON.stringify(runsOn).replace(/'/g, "''")}') }}`;
-  }
-  return "";
-}
-
-// src/fix.mjs
-var PR_TRIGGERS2 = ["pull_request", "pull_request_target"];
-function cancelBlock(unit) {
-  const pad = " ".repeat(unit);
-  return ["concurrency:", `${pad}group: ${CANCEL_GROUP}`, `${pad}cancel-in-progress: true`];
-}
-var lineStart = (text, offset) => text.lastIndexOf("\n", offset - 1) + 1;
-function insertionPatch(path, text, offset, insert, eol = "\n") {
-  const finalNewline = text.endsWith("\n");
-  const lines = text.split("\n");
-  if (finalNewline) lines.pop();
-  const at = text.slice(0, offset).split("\n").length - 1;
-  const from = Math.max(0, at - 3);
-  const to = Math.min(lines.length, at + 3);
-  const before = lines.slice(from, at);
-  const after = lines.slice(at, to);
-  const cr = eol === "\r\n" ? "\r" : "";
-  const body = [
-    ...before.map((l) => ` ${l}`),
-    ...insert.map((l) => `+${l}${cr}`),
-    ...after.map((l) => ` ${l}`)
-  ];
-  if (!finalNewline && to === lines.length && after.length) body.push("\\ No newline at end of file");
-  const oldCount = before.length + after.length;
-  const newCount = oldCount + insert.length;
-  return [
-    `diff --git a/${path} b/${path}`,
-    `--- a/${path}`,
-    `+++ b/${path}`,
-    `@@ -${from + 1},${oldCount} +${from + 1},${newCount} @@`,
-    ...body,
-    ""
-  ].join("\n");
-}
-function cancelOutdatedFix(path, text) {
-  const no = (refused) => ({ path, refused });
-  if (typeof text !== "string" || !text.trim()) return no("the workflow file was not read");
-  if ((0, import_yaml2.parseAllDocuments)(text).length !== 1) return no("the file holds more than one YAML document");
-  const doc = (0, import_yaml2.parseDocument)(text);
-  if (doc.errors.length) return no("the file does not parse as YAML");
-  const top = doc.contents;
-  if (!(0, import_yaml2.isMap)(top) || top.flow) return no("the top level is not a block mapping");
-  const key = (p) => (0, import_yaml2.isScalar)(p.key) ? String(p.key.value) : null;
-  if (top.items.some((p) => key(p) === "concurrency")) return no("the workflow already has a concurrency setting; add cancel-in-progress to it by hand");
-  let js;
-  try {
-    js = doc.toJS();
-  } catch {
-    return no("the file does not read as a workflow (an alias that resolves to nothing, or too many aliases)");
-  }
-  const triggers = triggersOf(js);
-  if (triggers.includes("workflow_call")) return no("a reusable workflow (workflow_call): a concurrency group here also binds the runs that call it");
-  if (!triggers.some((t) => PR_TRIGGERS2.includes(t))) return no("no pull request trigger");
-  const jobs = top.items.find((p) => key(p) === "jobs");
-  const at = jobs?.key?.range?.[0];
-  if (!Number.isInteger(at) || lineStart(text, at) !== at) return no("no top-level jobs key at the start of a line to place the group before");
-  let offset = at;
-  for (; ; ) {
-    if (offset === 0) break;
-    const prev = lineStart(text, offset - 1);
-    if (!/^#/.test(text.slice(prev, offset))) break;
-    offset = prev;
-  }
-  const first = (0, import_yaml2.isMap)(jobs.value) ? jobs.value.items[0]?.key?.range?.[0] : null;
-  const unit = Number.isInteger(first) && first - lineStart(text, first) > 0 ? first - lineStart(text, first) : 2;
-  const eol = text.slice(0, at).endsWith("\r\n") || /\r\n/.test(text) ? "\r\n" : "\n";
-  const insert = [...cancelBlock(unit), ""];
-  const patched = text.slice(0, offset) + insert.map((l) => l + eol).join("") + text.slice(offset);
-  let after;
-  try {
-    after = (0, import_yaml2.parse)(patched);
-  } catch {
-    return no("the patched file does not parse; left for a hand edit");
-  }
-  const { concurrency, ...rest } = after ?? {};
-  if (!isDeepStrictEqual(rest, js) || !concurrency || concurrency.group !== CANCEL_GROUP || concurrency["cancel-in-progress"] !== true) {
-    return no("the patched file does not read as the workflow plus the group; left for a hand edit");
-  }
-  return { path, patch: insertionPatch(path, text, offset, insert, eol) };
-}
-
 // src/analyse.mjs
 var THRESHOLDS = {
   depsPerJobNoCache: 15,
@@ -10125,6 +10523,7 @@ function timeJobs(sampledRuns, commands) {
     billedPerRun: [],
     jobDurations: /* @__PURE__ */ new Map(),
     jobHosted: /* @__PURE__ */ new Map(),
+    jobSampledIn: /* @__PURE__ */ new Map(),
     stepSeconds: /* @__PURE__ */ new Map(),
     stepRunTotals: /* @__PURE__ */ new Map()
   };
@@ -10137,6 +10536,8 @@ function timeJobs(sampledRuns, commands) {
       const jobName = String(job.name || "");
       if (!t.jobDurations.has(jobName)) t.jobDurations.set(jobName, []);
       t.jobDurations.get(jobName).push(length);
+      if (!t.jobSampledIn.has(jobName)) t.jobSampledIn.set(jobName, /* @__PURE__ */ new Set());
+      t.jobSampledIn.get(jobName).add(r);
       t.jobHosted.set(jobName, (t.jobHosted.get(jobName) || 0) + (ranOnGitHubHosted(job) ? 1 : 0));
       runSeconds += length;
       t.jobLengths.push(length);
@@ -10200,14 +10601,14 @@ function rerunSeconds(jobs) {
     if (!byAttempt.has(n)) byAttempt.set(n, []);
     byAttempt.get(n).push(j);
   }
-  const keyOf = (j) => `${j.name}\0${j.started_at}\0${j.completed_at}`;
+  const keyOf2 = (j) => `${j.name}\0${j.started_at}\0${j.completed_at}`;
   let before = /* @__PURE__ */ new Map();
   let total = 0;
   for (const n of [...byAttempt.keys()].sort((a, b) => a - b)) {
     const unmatched = new Map(before);
     const here = /* @__PURE__ */ new Map();
     for (const j of byAttempt.get(n)) {
-      const key = keyOf(j);
+      const key = keyOf2(j);
       here.set(key, (here.get(key) || 0) + 1);
       if (n === 1) continue;
       if ((unmatched.get(key) || 0) > 0) unmatched.set(key, unmatched.get(key) - 1);
@@ -10337,8 +10738,9 @@ function measureWorkflow(workflowName, workflowRuns, sampledRuns, fileText, week
     billed_minutes_week: round(weekFactor * weekBilled, 1),
     cost_by_outcome: costByOutcome,
     // hosted_runs: how many of the job's sampled runs were on GitHub's standard hosted runners, as a
-    // count, so a majority is decided exactly.
-    job_durations: Object.fromEntries([...timing.jobDurations].map(([k, v]) => [k, { runs: v.length, max_s: Math.max(...v), median_s: median(v), hosted_runs: timing.jobHosted.get(k) || 0 }])),
+    // count, so a majority is decided exactly. sampled_in: the sampled runs that held the job, by
+    // their place among them (0 is the newest).
+    job_durations: Object.fromEntries([...timing.jobDurations].map(([k, v]) => [k, { runs: v.length, max_s: Math.max(...v), median_s: median(v), hosted_runs: timing.jobHosted.get(k) || 0, sampled_in: [...timing.jobSampledIn.get(k) || []].sort((a, b) => a - b) }])),
     jobs_sampled: timing.jobCount,
     waited_on: waitedOn,
     wait_p50: pct(timing.queueWaits, 0.5),
@@ -10728,11 +11130,12 @@ function workflowFindings(w, { lockKey, hasLock, lockfiles = [], defaultBranch =
     if (!runs.length) continue;
     const maxS = Math.max(...runs.map((n) => durations[n].max_s));
     const sampled = sum(runs.map((n) => durations[n].runs));
+    const inRuns = new Set(runs.flatMap((n) => durations[n].sampled_in || [])).size;
     const suggest = Math.max(T.timeoutFloorMin, Math.ceil(T.timeoutFactor * maxS / 60 / 5) * 5);
     if (suggest >= t.minutes) continue;
     const hostedRuns = sum(runs.map((n) => durations[n].hosted_runs ?? (w.hosted_share >= 0.5 ? durations[n].runs : 0)));
     const billed2 = 2 * hostedRuns > sampled && isPublic !== true;
-    if (t.isDefault || t.minutes > T.timeoutLoose * Math.max(maxS / 60, 1)) loose.push({ ...t, maxS, sampled, suggest, billed: billed2 });
+    if (t.isDefault || t.minutes > T.timeoutLoose * Math.max(maxS / 60, 1)) loose.push({ ...t, maxS, sampled, inRuns, suggest, billed: billed2 });
   }
   if (loose.length) {
     const part = { workflow: w.workflow, path: w.path, thin: w.thin_sample ? w.sampled_runs : null, loose };
@@ -10874,7 +11277,8 @@ var TIMEOUT_TRADEOFF = "a run slower than the limit (a cold cache, a busy runner
 function timeoutText(parts) {
   const many = parts.length > 1;
   const jobs = parts.flatMap((p) => p.loose.map((t) => ({ ...t, workflow: p.workflow, path: p.path })));
-  const one = (t) => `${many ? `${t.workflow}: ` : ""}${t.id} (${t.isDefault ? "no timeout-minutes, so GitHub's 360" : `timeout-minutes ${t.minutes}`}; longest of ${t.sampled} sampled run${t.sampled === 1 ? "" : "s"} ${fmtS(t.maxS)})`;
+  const timings = (t) => Number.isInteger(t.inRuns) && t.inRuns !== t.sampled ? `${t.sampled} timings in ${t.inRuns} sampled run${t.inRuns === 1 ? "" : "s"}` : `${t.sampled} sampled run${t.sampled === 1 ? "" : "s"}`;
+  const one = (t) => `${many ? `${t.workflow}: ` : ""}${t.id} (${t.isDefault ? "no timeout-minutes, so GitHub's 360" : `timeout-minutes ${t.minutes}`}; longest of ${timings(t)} ${fmtS(t.maxS)})`;
   const shown = jobs.slice(0, many ? 6 : 5).map(one).join("; ") + (jobs.length > (many ? 6 : 5) ? `; and ${jobs.length - (many ? 6 : 5)} more` : "");
   const where2 = many ? ` in ${parts.length} workflows` : "";
   const thinNote = many ? parts.filter((p) => p.thin !== null).map((p) => `; ${p.workflow} was timed from only ${p.thin} successful run${p.thin === 1 ? "" : "s"}`).join("") : "";
@@ -10917,7 +11321,7 @@ function groupFindings(F) {
       ...timeouts[0],
       evidence,
       example,
-      parts: null,
+      parts,
       workflow: `${names.length} workflows: ${names.slice(0, 5).join(", ")}${names.length > 5 ? " and more" : ""}`
     };
     F = [...F.filter((f) => !timeouts.includes(f)), merged];
@@ -10943,24 +11347,56 @@ function groupFindings(F) {
   const risk = (f) => f.unit === "risk" ? 1 : 0;
   return out.sort((a, b) => risk(b) - risk(a) || b.saving - a.saving);
 }
-function patchesFor(findings, workflows, files = /* @__PURE__ */ new Map()) {
+function patchesFor(findings, workflows, files = /* @__PURE__ */ new Map(), { scanFiles = /* @__PURE__ */ new Map(), pins = null, repo = null } = {}) {
   const byName = new Map(workflows.map((w) => [w.workflow, w]));
+  const nameOf = new Map(workflows.filter((w) => w.path).map((w) => [w.path, w.workflow]));
+  const textOf = (path) => scanFiles.has(path) ? scanFiles.get(path) : files.get(path);
+  const plans = [];
+  const ask = (workflow, what, path, make) => plans.push({ workflow, what, path, make, plan: null });
   const seen = /* @__PURE__ */ new Set();
-  const out = [];
+  const once = (kind, path) => !seen.has(`${kind}\0${path}`) && Boolean(seen.add(`${kind}\0${path}`));
   for (const f of findings) {
-    if (f.what !== "outdated runs keep going") continue;
-    const w = byName.get(f.workflow);
-    if (!w || !w.path || seen.has(w.path)) continue;
-    seen.add(w.path);
-    let fix;
-    try {
-      fix = cancelOutdatedFix(w.path, files.get(w.path));
-    } catch {
-      fix = { path: w.path, refused: "the patch could not be built from this file; left for a hand edit" };
+    if (f.what === "outdated runs keep going") {
+      const w = byName.get(f.workflow);
+      if (w && w.path && once("cancel", w.path)) ask(f.workflow, f.what, w.path, () => planFix("cancel", w.path, textOf(w.path)));
+    } else if (f.what === "actions not pinned to a commit" && pins) {
+      for (const [path, text] of scanFiles) {
+        if (scanWorkflow(text).unpinned.length && once("pins", path)) ask(nameOf.get(path) || path, f.what, path, () => planFix("pins", path, text, { pins, self: repo }));
+      }
+    } else if (f.what === "jobs without a working timeout") {
+      const byPath = /* @__PURE__ */ new Map();
+      for (const part of f.parts || []) {
+        if (!part.path) continue;
+        if (!byPath.has(part.path)) byPath.set(part.path, { workflow: part.workflow, thin: null, jobs: /* @__PURE__ */ new Map() });
+        const file = byPath.get(part.path);
+        if (part.thin !== null && part.thin !== void 0) file.thin = file.thin === null ? part.thin : Math.min(file.thin, part.thin);
+        for (const t of part.loose) {
+          const had = file.jobs.get(t.id);
+          file.jobs.set(t.id, { id: t.id, minutes: Math.max(t.suggest, had ? had.minutes : 0), inRuns: Math.min(t.inRuns ?? 0, had ? had.inRuns : Infinity) });
+        }
+      }
+      for (const [path, file] of byPath) {
+        if (!once("timeouts", path)) continue;
+        const skip = (j) => j.inRuns < T.thinSample ? { skip: `it ran in only ${j.inRuns} of the sampled runs, too few to set a limit from (--per-workflow times more runs)` } : {};
+        ask(file.workflow, f.what, path, () => file.thin !== null ? { path, refused: `timed from only ${file.thin} successful run${file.thin === 1 ? "" : "s"}, too few to set a limit from (a longer window, --days, reads more)`, jobs: [], left: [] } : planFix("timeouts", path, textOf(path), { jobs: [...file.jobs.values()].map((j) => ({ id: j.id, minutes: j.minutes, ...skip(j) })) }));
+      }
     }
-    out.push({ workflow: f.workflow, what: f.what, ...fix });
   }
-  return out;
+  const byFile = /* @__PURE__ */ new Map();
+  for (const p of plans) byFile.set(p.path, [...byFile.get(p.path) || [], p]);
+  const patches = [];
+  for (const [path, asked] of byFile) {
+    for (const p of asked) p.plan = p.make();
+    const mine = asked.filter((p) => !p.plan.refused);
+    if (!mine.length) continue;
+    const { patch, dropped } = filePatch(path, textOf(path), mine.map((p) => p.plan));
+    for (const p of mine) if (dropped.includes(p.plan)) p.plan = { path, refused: "it could not be combined with the other patches to this file; left for a hand edit" };
+    if (patch) patches.push(patch);
+  }
+  return {
+    fixes: plans.map(({ workflow, what, plan }) => ({ workflow, what, ...offeredFix(textOf(plan.path), plan) })),
+    patch: patches.join("")
+  };
 }
 function analyse(repo, data) {
   return withParseCache(() => analyseParsed(repo, data));
@@ -10981,7 +11417,8 @@ function analyseParsed(repo, data) {
   }
   workflows.sort((a, b) => b.job_minutes_week - a.job_minutes_week);
   const raw = [...workflows.flatMap((w) => workflowFindings(w, { lockKey, hasLock, lockfiles: data.lockfiles, defaultBranch: data.defaultBranch || null, isPublic: data.visibility === "public" ? true : data.visibility ? "private" : false })), ...repoFindings(workflows), ...runnerReuseFinding(data.samples || /* @__PURE__ */ new Map()), ...scanFindings(data.scanFiles || /* @__PURE__ */ new Map(), { repo, reusable: data.reusableFiles || /* @__PURE__ */ new Map() }), ...gateFindings(data.gates, { scanFiles: data.scanFiles || /* @__PURE__ */ new Map(), reusable: data.reusableFiles || /* @__PURE__ */ new Map(), scanned: data.scanned, visibility: data.visibility })];
-  const findings = groupFindings(raw).filter((f) => f.unit === "wait" || f.unit === "risk" || f.unit === "guard" || f.unit === "log" || f.what === "an artifact that duplicates another upload" || f.saving >= T.minSavingWeek).map((f) => ({
+  const grouped = groupFindings(raw).filter((f) => f.unit === "wait" || f.unit === "risk" || f.unit === "guard" || f.unit === "log" || f.what === "an artifact that duplicates another upload" || f.saving >= T.minSavingWeek);
+  const findings = grouped.map((f) => ({
     saving_min_week: round(f.saving, 1),
     unit: f.unit || "job",
     workflow: f.workflow,
@@ -10994,6 +11431,7 @@ function analyseParsed(repo, data) {
     // A log finding's figure is megabytes a week, not minutes; it rides beside the saving.
     ...f.unit === "log" ? { log_mb_week: f.log_mb_week } : {}
   }));
+  const { fixes, patch } = patchesFor(grouped, workflows, data.files, { scanFiles: data.scanFiles || /* @__PURE__ */ new Map(), pins: data.pins || null, repo });
   return {
     repo,
     covered_days: round(data.coveredDays, 2),
@@ -11011,9 +11449,11 @@ function analyseParsed(repo, data) {
     workflows,
     job_minutes_week_sampled: round(sum(workflows.map((w) => w.job_minutes_week)), 1),
     findings,
-    // A patch for each finding that has one (today: outdated runs keep going), against the workflow
-    // file the audit read, or the reason a file is left for a hand edit. One per file.
-    fixes: patchesFor(findings, workflows, data.files),
+    // A patch for each finding that has one (outdated runs, unpinned actions once their tags are
+    // resolved, jobs without a working timeout), against the workflow file the audit read, or the
+    // reason a file is left for a hand edit; and the one diff that holds them all, a file at a time.
+    fixes,
+    fix_patch: patch,
     saving_min_week_total: round(sum(findings.filter((f) => f.unit === "job").map((f) => f.saving_min_week)), 1),
     billed_minutes_week_sampled: round(sum(workflows.map((w) => w.billed_minutes_week)), 1),
     billed_saving_min_week_total: round(sum(findings.filter((f) => f.unit === "billed").map((f) => f.saving_min_week)), 1)
@@ -11075,6 +11515,41 @@ var GUARDS = {
   "pull request checks merges do not wait for": "merging a pull request whose checks fail"
 };
 var guardsAgainst = (f) => GUARDS[f.what] || null;
+function patchNote(a, f) {
+  const fixes = (Array.isArray(a.fixes) ? a.fixes : []).filter((x) => x && x.what === f.what);
+  const code = (t) => md(`\`${t}\``);
+  const some = (xs, n, one) => `${xs.slice(0, n).map(one).join("; ")}${xs.length > n ? `; and ${xs.length - n} more` : ""}`;
+  const done = fixes.filter((x) => x.patch);
+  const paths = [...new Set(done.map((x) => x.path))];
+  const where2 = paths.length === 1 ? code(paths[0]) : `${paths.length} files (${some(paths, 4, code)})`;
+  const left = fixes.flatMap((x) => (Array.isArray(x.left) ? x.left : []).map((l) => ({ ...l, path: x.path })));
+  const refused = fixes.filter((x) => !x.patch && !(Array.isArray(x.left) && x.left.length));
+  const reasons = some(refused, 3, (x) => `${code(x.path)}: ${md(x.refused)}`);
+  const none = !refused.length ? "" : ` No patch for ${reasons}.`;
+  const nothing = refused.length ? `**Patch:** none for ${reasons}.` : "**Patch:** none.";
+  if (f.what === "outdated runs keep going") {
+    const fx = fixes.find((x) => x.workflow === f.workflow);
+    if (!fx) return null;
+    return fx.patch ? `**Patch:** \`--fix FILE\` writes it for ${code(fx.path)}, checked to parse back to the same workflow plus the group; apply it with \`git apply FILE\`.` : `**Patch:** none for ${code(fx.path)}: ${md(fx.refused)}.`;
+  }
+  if (f.what === "actions not pinned to a commit") {
+    if (!fixes.length) return "**Patch:** `--fix FILE` also resolves each tag to the commit it names today (one more API call for each distinct reference) and writes the pins as a patch for `git apply`.";
+    const seen = /* @__PURE__ */ new Set();
+    const hand = left.filter((l) => !seen.has(`${l.uses}\0${l.reason}`) && seen.add(`${l.uses}\0${l.reason}`));
+    const byHand = hand.length ? ` Left for a hand edit: ${some(hand, 5, (l) => `${code(l.uses)} (${md(l.reason)})`)}.` : "";
+    const refs = done.reduce((n, x) => n + (num(x.references) ? x.references : 0), 0);
+    const lead = done.length ? `**Patch:** \`--fix FILE\` pins ${plural(refs, "reference")} in ${where2} to the commit each tag names today, the tag kept in a comment; each file is checked to parse back to the same workflow with only those references changed. Check the commits against the actions' releases, then \`git apply FILE\`.` : nothing;
+    return `${lead}${byHand}${done.length ? none : ""}`;
+  }
+  if (f.what === "jobs without a working timeout") {
+    if (!fixes.length) return null;
+    const byHand = left.length ? ` Left for a hand edit: ${some(left, 5, (l) => `${md(l.job)} in ${code(l.path)} (${md(l.reason)})`)}.` : "";
+    const jobs = done.reduce((n, x) => n + (Array.isArray(x.jobs) ? x.jobs.length : 0), 0);
+    const lead = done.length ? `**Patch:** \`--fix FILE\` sets \`timeout-minutes\` on ${plural(jobs, "job")} in ${where2}, each to the limit suggested here, checked to parse back to the same workflow plus the limits; apply it with \`git apply FILE\`.` : nothing;
+    return `${lead}${byHand}${done.length ? none : ""}`;
+  }
+  return null;
+}
 function savingText(f) {
   if (isRisk(f)) return "a security and stability risk, not minutes";
   if (f.unit === "log") return num(f.log_mb_week) ? `about ${f.log_mb_week} MB of log a week (measured), not minutes` : "log volume, not minutes";
@@ -11157,10 +11632,8 @@ function report(a, { maxFindings = 8 } = {}) {
       L.push(`**Fix:** ${md(f.fix)}.${f.tradeoff ? "  " : ""}`);
       if (f.tradeoff) L.push(`**Trade-off:** ${md(f.tradeoff)}.`);
       if (f.example) L.push("", ...fence(f.example));
-      const fx = (a.fixes || []).find((x) => x.what === f.what && x.workflow === f.workflow);
-      if (fx) {
-        L.push("", fx.patch ? `**Patch:** \`--fix FILE\` writes it for ${md(`\`${fx.path}\``)}, checked to parse back to the same workflow plus the group; apply it with \`git apply FILE\`.` : `**Patch:** none for ${md(`\`${fx.path}\``)}: ${md(fx.refused)}.`);
-      }
+      const note = patchNote(a, f);
+      if (note) L.push("", note);
       L.push("");
     });
     if (a.findings.length > maxFindings) L.push(`${plural(a.findings.length - maxFindings, "smaller finding")} not shown; the JSON report (\`--json\`) lists all of them.`, "");
@@ -11471,19 +11944,19 @@ function compare2(before, after) {
 }
 
 // src/version.mjs
-var VERSION = "0.5.1";
+var VERSION = "0.6.0";
 
 // src/index.mjs
 var MAX_RUNS_LIMIT = 1e3;
 var MAX_RUNS_DEFAULT = 500;
 var REPO_RE = /^(?!\.{1,2}\/)[A-Za-z0-9_.-]+\/(?!\.{1,2}$)[A-Za-z0-9_.-]+$/;
-async function audit({ repo, token, fetchImpl, baseUrl, days = 7, workflows = 8, perWorkflow = 5, maxRuns = MAX_RUNS_DEFAULT, only = [], now, client, onProgress } = {}) {
+async function audit({ repo, token, fetchImpl, baseUrl, days = 7, workflows = 8, perWorkflow = 5, maxRuns = MAX_RUNS_DEFAULT, only = [], fix = false, now, client, onProgress } = {}) {
   if (!REPO_RE.test(String(repo))) throw new Error(`not an owner/name repository: ${repo}`);
   if (!Number.isInteger(maxRuns) || maxRuns < 100 || maxRuns > MAX_RUNS_LIMIT || maxRuns % 100 !== 0) {
     throw new Error(`maxRuns must be a multiple of 100 from 100 to ${MAX_RUNS_LIMIT}, got ${maxRuns}`);
   }
   const c = client || createClient({ token, fetchImpl, baseUrl });
-  const data = await collect(c, repo, { days, workflows, perWorkflow, only, now, onProgress, maxPages: maxRuns / 100 });
+  const data = await collect(c, repo, { days, workflows, perWorkflow, only, now, onProgress, maxPages: maxRuns / 100, pins: Boolean(fix) });
   if (!data) return null;
   const a = analyse(repo, data);
   a.api_calls = c.calls;

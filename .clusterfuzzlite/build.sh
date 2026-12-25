@@ -18,6 +18,6 @@ npm ci --prefix .clusterfuzzlite --no-audit --no-fund
 cp -r .clusterfuzzlite/node_modules/. node_modules/
 
 # The targets import src/ directly, so there is no build step.
-for target in workflow_yaml run_history compare_report; do
+for target in workflow_yaml run_history compare_report fix_patch; do
   compile_javascript_fuzzer ci-wizard "fuzz/${target}.fuzz.js"
 done

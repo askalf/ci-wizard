@@ -48,7 +48,9 @@ export function parseWorkflow(text) {
   if (parsed && parsed.has(key)) return parsed.get(key);
   let doc;
   try {
-    doc = parse(key, { uniqueKeys: false });
+    // logLevel: the parser would print a warning (an unknown tag) through the process, quoting the
+    // file's own line, control characters and all, to whoever's terminal runs the audit.
+    doc = parse(key, { uniqueKeys: false, logLevel: 'error' });
     doc = doc && typeof doc === 'object' && !Array.isArray(doc) ? doc : {};
   } catch {
     doc = {};

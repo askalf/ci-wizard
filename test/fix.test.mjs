@@ -2,33 +2,19 @@
 // the audit read; the files it refuses, with the reason; and the report and CLI that carry it.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { execFileSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { dirname, join } from 'node:path';
+import { join } from 'node:path';
 import { parse } from 'yaml';
 import { CANCEL_GROUP } from '../src/advice.mjs';
 import { analyse } from '../src/analyse.mjs';
 import { report } from '../src/report.mjs';
 import { main as cli } from '../src/cli.mjs';
-import { cancelOutdatedFix, insertionPatch } from '../src/fix.mjs';
+import { applyEdits, cancelOutdatedFix, editsPatch } from '../src/fix.mjs';
+import { applied, hasGit } from './git-apply.mjs';
 import { data, fakeFetch, job, run } from './helpers.mjs';
 
 const PATH = '.github/workflows/ci.yml';
-
-let hasGit = true;
-try { execFileSync('git', ['--version'], { stdio: 'ignore' }); } catch { hasGit = false; }
-
-/** `text` at PATH in a fresh directory, `patch` applied by git; the file after, or null without git. */
-function applied(text, patch, path = PATH) {
-  if (!hasGit) return null;
-  const dir = mkdtempSync(join(tmpdir(), 'ci-wizard-fix-'));
-  mkdirSync(dirname(join(dir, path)), { recursive: true });
-  writeFileSync(join(dir, path), text);
-  writeFileSync(join(dir, 'fix.patch'), patch);
-  execFileSync('git', ['apply', '--whitespace=nowarn', 'fix.patch'], { cwd: dir, stdio: 'pipe' });
-  return readFileSync(join(dir, path), 'utf8');
-}
 
 /** The patch applies, and the file after it reads as the workflow plus the group. */
 function holds(text, path = PATH) {
@@ -102,9 +88,46 @@ test('a file the patch cannot read never stops the audit: the finding stays and 
   assert.equal(a.fixes[0].patch, undefined);
 });
 
-test('insertionPatch: counts and context at the start of a file', () => {
-  const p = insertionPatch('a.yml', 'one\ntwo\n', 0, ['new']);
+test('editsPatch: counts and context at the start of a file', () => {
+  const p = editsPatch('a.yml', 'one\ntwo\n', [{ at: 0, remove: 0, add: ['new'] }]);
   assert.equal(p, 'diff --git a/a.yml b/a.yml\n--- a/a.yml\n+++ b/a.yml\n@@ -1,2 +1,3 @@\n+new\n one\n two\n');
+});
+
+test('editsPatch: one hunk where the context of two edits meets, two where it does not, and git applies both', () => {
+  const text = `${Array.from({ length: 20 }, (_, i) => `line ${i + 1}`).join('\n')}\n`;
+  // Lines 2 and 8 are six lines apart: their context meets. Line 18 is far from both.
+  const edits = [{ at: 17, remove: 1, add: ['eighteen'] }, { at: 1, remove: 1, add: ['two'] }, { at: 7, remove: 0, add: ['seven and a half'] }];
+  const p = editsPatch('a.yml', text, edits);
+  assert.deepEqual(p.match(/^@@.*@@$/gm), ['@@ -1,10 +1,11 @@', '@@ -15,6 +16,6 @@']);
+  const want = applyEdits(text, edits);
+  assert.equal(want.split('\n')[1], 'two');
+  assert.equal(want.split('\n')[7], 'seven and a half');
+  assert.equal(want.split('\n')[18], 'eighteen');
+  if (hasGit) assert.equal(applied(text, p, 'a.yml'), want);
+});
+
+test('editsPatch: a replaced last line with no line end stays without one', () => {
+  const text = 'one\ntwo\nthree';
+  const edits = [{ at: 2, remove: 1, add: ['3'] }];
+  const p = editsPatch('a.yml', text, edits);
+  assert.ok(p.endsWith('-three\n\\ No newline at end of file\n+3\n\\ No newline at end of file\n'), p);
+  if (hasGit) assert.equal(applied(text, p, 'a.yml'), 'one\ntwo\n3');
+});
+
+test('editsPatch: two edits of one line, or one past the file, are an error and never a wrong patch', () => {
+  const text = 'one\ntwo\n';
+  assert.throws(() => editsPatch('a.yml', text, [{ at: 0, remove: 1, add: ['a'] }, { at: 0, remove: 1, add: ['b'] }]), /overlap/);
+  assert.throws(() => editsPatch('a.yml', text, [{ at: 2, remove: 0, add: ['a'] }]), /past the file/);
+  assert.throws(() => applyEdits(text, [{ at: 1, remove: 2, add: [] }]), /past the file/);
+  // An insertion before a line and a replacement of that line are two edits, in that order.
+  assert.equal(applyEdits(text, [{ at: 1, remove: 1, add: ['2'] }, { at: 1, remove: 0, add: ['1.5'] }]), 'one\n1.5\n2\n');
+});
+
+test('a file name a diff header cannot carry as it is gets no patch', () => {
+  // A file name is chosen by whoever can push: a line break in one would start a header of its own.
+  for (const path of ['.github/workflows/a b.yml', '.github/workflows/a\n+++ b/evil.yml', '.github/workflows/../../x.yml', '.github/workflows/"q".yml']) {
+    assert.match(cancelOutdatedFix(path, WF).refused, /name has characters a patch header cannot carry/, path);
+  }
 });
 
 const prFile = 'on: pull_request\njobs:\n  t:\n    runs-on: ubuntu-latest\n    steps:\n      - run: npm test\n';
@@ -155,7 +178,7 @@ test('cli --fix FILE writes the patches for git apply, or says there is none and
   assert.equal(await cli(['o/r', '--fix', none], { env: { GITHUB_TOKEN: 'x' }, ...io2, fetchImpl: routes(pushFile) }), 0);
   // The finding fires (the runs are pull request runs) but the file read has no pull request trigger.
   assert.match(io2.o.err, /no patch to write; .*none\.patch was not written$/m);
-  assert.match(io2.o.err, /no patch for \.github\/workflows\/ci\.yml \(CI\): no pull request trigger/);
+  assert.match(io2.o.err, /no patch for \.github\/workflows\/ci\.yml \(outdated runs keep going\): no pull request trigger/);
   assert.equal(existsSync(none), false);
 
   const j = cliIO();

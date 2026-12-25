@@ -1,5 +1,56 @@
 # Changelog
 
+## 0.6.0
+
+`--fix` writes a patch for three findings instead of one. Each patch is checked to parse back to
+the same workflow with exactly its change; the patches to one file are checked again together and
+written as one diff, so `git apply` takes the whole file at once.
+
+- **actions not pinned to a commit:** each tag moved to the commit it names today, with the tag
+  kept after it as a comment (`uses: owner/action@<sha> # v4`) so Dependabot and Renovate go on
+  proposing new pins, in every scanned workflow file. Only `--fix` (`audit({ fix: true })` in the
+  library) resolves the tags: one new request form, `GET /repos/{owner}/{repo}/commits/refs/tags/{tag}`,
+  once for each distinct repository and tag, up to 60, answered as the commit's SHA alone. The tag
+  is read as a tag, so a branch of the same name is never pinned in its place. A reference the
+  patch cannot pin safely is left and named with the reason: a branch, a repository the token
+  cannot read, a reference inside a flow mapping (`- { uses: ... }`) where no comment can follow
+  it, this repository's own reusable workflow, a reference whose YAML anchor another value in the
+  file repeats (the pin would change that value too). The tags are the audit's last reads, so a
+  stop at the rate-limit reserve leaves the rest unresolved and costs the report nothing.
+- **jobs without a working timeout:** `timeout-minutes` at the limit the finding suggests, on a
+  line before the job's `steps`, for each job that has none. A job with a loose limit keeps it for
+  a hand edit. A workflow timed from fewer than 3 successful runs gets no patch, and a job that
+  ran in fewer than 3 of the sampled runs (a deploy behind an `if:`, however many matrix legs it
+  has) is left: one run is no measure of a job's slowest. A job written with a YAML anchor is left too, since a limit set on it would
+  reach every job that repeats it.
+- **outdated runs keep going:** the concurrency group, as in 0.5.0.
+- The JSON report has `fix_patch`, the diff `--fix` writes. `fixes` still lists each finding's
+  patch for each file, standing on its own, now with what it pinned or set (`pinned`, `references`,
+  `jobs`) and what it left for a hand edit (`left`). The markdown report's **Patch** line under
+  each of the three findings says the same, and under unpinned actions in an audit run without
+  `--fix` it says what `--fix` would add.
+- A workflow file whose name has a character a diff header cannot carry as it is (a space, a
+  quote, a line break) gets no patch. Before, such a name went into the header as it was, and a
+  line break in one would have started a second header.
+- `--fix` prints `no patch for <file> (<finding>): <reason>`: with three kinds of patch the finding
+  says which one, where the line named the workflow. A reference or a job a patch leaves is named
+  on a line of its own, `left for a hand edit in <file>: <reference or job> (<reason>)`.
+- A workflow file can no longer print to the terminal through the YAML parser. An unknown tag
+  (`!x`) made the parser warn with the file's own line, and node wrote that to stderr as it was,
+  escape sequences included; the audit and the patches now read the file with those warnings off.
+- Planning a patch takes time that grows with the file's length, whatever the file holds. In
+  0.5.0 the patch path read a workflow file with the YAML parser's check for a repeated key, which
+  compares each key of a mapping with all before it: a file of 20,000 keys could hold an audit for
+  twenty seconds, and a larger one for minutes (patches are planned in every audit, with `--fix` or
+  without). The file is now read without that check and a repeated key is found in one pass. A
+  file longer than 512 KB, or with more than 1,000 YAML aliases, gets no patch: the parser's work
+  on aliases grows with the square of their number. Nor does a file whose aliases repeat one value
+  at more places than a file of that length can write out: a patch is checked against a copy of
+  the workflow that shares nothing, and forty lines of nested aliases would fill memory with it.
+- A fourth fuzz target, `fix_patch`: the three patches planned for a hostile workflow file, each
+  diff applied by a unified-diff reader written apart from the code that makes it, and each patched
+  file compared with the original outside what the patches set.
+
 ## 0.5.1
 
 - The README on npm catches up with 0.5.0: the `npx` examples name the current version, the action

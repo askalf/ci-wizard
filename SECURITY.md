@@ -31,7 +31,8 @@ branches.
 - **Injection:** a workflow name, step name, branch name or workflow file that makes the report,
   the HTML page or the action's workflow commands do something other than display text (markup
   or script in the HTML page, a forged `::command::` line, a broken markdown table that hides a
-  finding).
+  finding), or a file name, reference or workflow file that makes a `--fix` patch change anything
+  but what it says (a second file, a forged diff header, a line of the contributor's choosing).
 - **Crash on hostile input:** a workflow file or API answer that makes the audit hang or throw
   past its documented errors.
 

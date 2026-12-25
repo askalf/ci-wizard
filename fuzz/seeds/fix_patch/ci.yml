@@ -1,0 +1,28 @@
+name: CI
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+# the jobs
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    # the steps
+    steps:
+      - uses: actions/checkout@v4
+      - uses: "actions/setup-node@v4" # node
+        with:
+          node-version: 22
+      - &build
+        uses: 'org/tool/sub@v1.2.3' # v1.2.3
+      - { uses: org/flow@v1 }
+      - run: npm test
+  slow:
+    timeout-minutes: 600 # generous
+    runs-on: ubuntu-latest
+    steps:
+      - *build
+      - run: make
+  call:
+    uses: org/shared/.github/workflows/build.yml@v3

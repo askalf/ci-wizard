@@ -46,6 +46,22 @@ package manager the workflow installs with (from its run lines, or the lockfile 
 commits), the concurrency block, the push trigger, or the checkout step's inputs. Action versions
 are left out of the examples: pin the version, or full SHA, the workflow already uses.
 
+**Patches.** Three findings come with a patch, because their fix is a mechanical edit of a workflow
+file: outdated runs keep going, actions not pinned to a commit, and jobs without a working timeout
+(each below). `--fix FILE` writes them as one diff per file for `git apply`; the JSON report holds
+each fix on its own (`fixes`: the finding, the file, its patch or the reason there is none) and the
+whole diff (`fix_patch`). Every patch is checked before it is offered: the patched file must parse
+back to the workflow it was with exactly the intended change, and the patches to one file are
+checked again together; one that does not hold with the others is left out, with that as its
+reason. No patch, with the reason, for a file that was not read, is longer than 512 KB, has more
+than 1,000 YAML aliases, repeats a value through aliases at more places than a file of that length
+can write out (a list of aliases to a list of aliases, a few levels deep), does not parse, holds
+more than one document, is not a block mapping at the top, or has a name with characters a diff
+header cannot carry as they are (anything but letters, digits and `. _ - /`). Within those limits,
+planning a patch takes time and memory that grow with the file's length, whatever the file holds.
+Inserted and changed lines keep the file's line ends, and a last line without one stays without
+one.
+
 **Billed minutes.** GitHub bills a hosted job by the minute, each job rounded up on its own. Billed
 minutes are that rounded figure for GitHub-hosted jobs (a job whose runner group is "GitHub
 Actions"); self-hosted jobs count 0. They sit beside job-minutes in the table, in `compare`, and
@@ -334,10 +350,10 @@ that runs on a clock, a dispatch or another workflow, the report shows no wait.
 - **Patch** `--fix FILE` (the JSON report's `fixes`) writes that block into the workflow file as a
   diff for `git apply`: a top-level `concurrency` before `jobs`, above the comment lines on it,
   indented as the file indents its jobs, with the file's line ends. It is checked to parse back to
-  the same workflow plus the block. No patch, with the reason, for a file that does not parse, holds
-  more than one document or is not a block mapping at the top; one that already sets a top-level
-  `concurrency` (add `cancel-in-progress` to it by hand); a reusable workflow (`workflow_call`),
-  whose group would also bind its callers; one with no pull request trigger.
+  the same workflow plus the block. No patch, with the reason, for a file no patch is written for
+  (Patches, above); one that already sets a top-level `concurrency` (add `cancel-in-progress` to it
+  by hand); a reusable workflow (`workflow_call`), whose group would also bind its callers; one with
+  no pull request trigger.
 - **Counted** over `pull_request` and `pull_request_target` runs together (`superseded_week` in
   the JSON report). `superseded_week_by_event` gives each event alone, counting only its runs made
   outdated by a newer run of the same event: what a concurrency group keyed to that event would
@@ -436,6 +452,17 @@ that runs on a clock, a dispatch or another workflow, the report shows no wait.
 - **Fix** `timeout-minutes` on each job: 3 times its longest sampled run, rounded up to 5 minutes,
   at least 10. *Trade-off:* a run slower than the limit (a cold cache, a busy runner) is cancelled
   and must be re-run, so set it from the slowest legitimate runs and raise it as the job grows.
+- **Patch** `--fix FILE` sets that limit on each job the finding names that has no
+  `timeout-minutes`: the line goes before the job's `steps`, indented as the job's keys are, above
+  the comment lines at that indent that sit directly on `steps`. It is checked to parse back to the
+  same workflow plus the limits. A job that has a limit already keeps it, loose as it is: someone
+  chose that number, and tightening it is a change to review by hand. No patch for a workflow timed
+  from fewer than 3 successful runs: one run is no measure of a job's slowest, and a longer window
+  (`--days`) reads more. In a workflow timed from enough runs, a job that ran in fewer than 3 of
+  them (one behind an `if:` that seldom holds, such as a deploy) is left for the same reason,
+  however many matrix legs it ran as; `--per-workflow` times more runs. A job is also left, with the reason, when the file does not
+  write it as a block mapping (`job: { ... }`), writes it with a YAML anchor (a limit set there
+  would reach every job that repeats it), or it has no `steps` key at the start of a line.
 
 ## fork pull requests run on self-hosted runners
 
@@ -503,6 +530,26 @@ that runs on a clock, a dispatch or another workflow, the report shows no wait.
 - **Fix** the full commit SHA of the release, with the tag in a comment, and Dependabot or Renovate
   to propose new pins. *Trade-off:* a new release becomes a pull request to review instead of
   arriving with a moved tag.
+- **Patch** `--fix FILE` moves each reference to the commit its tag names today and writes the tag
+  after it as a comment (`uses: owner/action@<sha> # v4`), in every scanned workflow file. Only
+  `--fix` resolves the tags (`audit({ fix: true })` in the library): one request for each distinct
+  repository and tag, `GET /repos/{owner}/{repo}/commits/refs/tags/{tag}`, up to 60. The tag is read
+  as a tag, so a branch of the same name is never pinned in its place, and an annotated tag gives
+  the commit it points to. Quotes around a reference stay; a comment that already names the tag is
+  kept as it is, and any other comment follows the tag. Each file is checked to parse back to the
+  same workflow with only those references changed, against a copy of it in which no two places
+  share a value. A step or job written once behind an anchor is pinned once, for every job that
+  repeats it; a reference whose anchor is repeated anywhere else (as an `env` value, an action's
+  input) is left, because the pin would change that value too, and so is one read through an alias
+  whose anchor sits outside the jobs. A reference is left, with the reason, when it names no tag
+  there (a branch, or a tag that is gone: pin the release it means); sits in a repository the token
+  cannot read; is this repository's own reusable workflow (call it locally); is written inside a
+  flow mapping (`- { uses: ... }`), where no comment can follow it, as a block scalar or with
+  escapes; has a ref with characters outside a plain tag name; or is past the 60th distinct
+  reference. The tags are the audit's last reads, after everything the report needs: a stop at the
+  rate-limit reserve leaves the rest unresolved and costs the report nothing. The pin is what the
+  tag names at the time of the audit: the patch trusts the tag once, as every run of the workflow
+  did until now, so read the pins against the actions' releases before applying it.
 
 ## untrusted input in a script
 

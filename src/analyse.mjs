@@ -5,10 +5,10 @@
 // documents every rule, its threshold and its estimate.
 import { concurrencyGroupOf, categoryOf, forkReachableSelfHosted, allJobTimeouts, assignJobRuns, parseWorkflow, pushBranchesOf, stepCommands, triggersOf, withParseCache, workflowFacts } from './workflow.mjs';
 import { countBy, fmtS, mean, median, pct, round, secs, sum } from './util.mjs';
-import { scanFindings } from './scans.mjs';
+import { scanFindings, scanWorkflow } from './scans.mjs';
 import { duplicateUploads, repeatedTests, sameTests, selfHostedSetups, signaturesOf, startsTests } from './trim.mjs';
 import { gateFindings } from './gates.mjs';
-import { cancelOutdatedFix } from './fix.mjs';
+import { filePatch, offeredFix, planFix } from './fix.mjs';
 import { CANCEL_OUTDATED, ONE_RUN_PER_COMMIT, cacheExample, checkoutAdvice, forkGuardExample, managerOf, triggerExample } from './advice.mjs';
 
 export const THRESHOLDS = {
@@ -83,7 +83,7 @@ export function timeJobs(sampledRuns, commands) {
   const t = {
     secondsByCategory: {}, workStepSeconds: new Map(), jobSecondsPerRun: [], queueWaits: [], tails: [], heads: [],
     jobLengths: [], stepsPerJob: [], hostedJobs: 0, jobCount: 0, sawCacheStep: false, billedPerRun: [], jobDurations: new Map(),
-    jobHosted: new Map(), stepSeconds: new Map(), stepRunTotals: new Map(),
+    jobHosted: new Map(), jobSampledIn: new Map(), stepSeconds: new Map(), stepRunTotals: new Map(),
   };
   for (const [r, jobs] of sampledRuns.entries()) {
     let runSeconds = 0;
@@ -94,6 +94,10 @@ export function timeJobs(sampledRuns, commands) {
       const jobName = String(job.name || '');
       if (!t.jobDurations.has(jobName)) t.jobDurations.set(jobName, []);
       t.jobDurations.get(jobName).push(length);
+      // Which sampled runs held the job: a matrix is several API jobs in one run, so the count of
+      // its executions says nothing about how many runs it was seen in.
+      if (!t.jobSampledIn.has(jobName)) t.jobSampledIn.set(jobName, new Set());
+      t.jobSampledIn.get(jobName).add(r);
       // Each job's own runner: a workflow can mix GitHub's standard runners with larger or
       // self-hosted ones, and what a job's hung run would bill depends on its own.
       t.jobHosted.set(jobName, (t.jobHosted.get(jobName) || 0) + (ranOnGitHubHosted(job) ? 1 : 0));
@@ -360,8 +364,9 @@ export function measureWorkflow(workflowName, workflowRuns, sampledRuns, fileTex
     billed_minutes_week: round(weekFactor * weekBilled, 1),
     cost_by_outcome: costByOutcome,
     // hosted_runs: how many of the job's sampled runs were on GitHub's standard hosted runners, as a
-    // count, so a majority is decided exactly.
-    job_durations: Object.fromEntries([...timing.jobDurations].map(([k, v]) => [k, { runs: v.length, max_s: Math.max(...v), median_s: median(v), hosted_runs: timing.jobHosted.get(k) || 0 }])),
+    // count, so a majority is decided exactly. sampled_in: the sampled runs that held the job, by
+    // their place among them (0 is the newest).
+    job_durations: Object.fromEntries([...timing.jobDurations].map(([k, v]) => [k, { runs: v.length, max_s: Math.max(...v), median_s: median(v), hosted_runs: timing.jobHosted.get(k) || 0, sampled_in: [...(timing.jobSampledIn.get(k) || [])].sort((a, b) => a - b) }])),
     jobs_sampled: timing.jobCount,
     waited_on: waitedOn,
     wait_p50: pct(timing.queueWaits, 0.5),
@@ -760,6 +765,9 @@ export function workflowFindings(w, { lockKey, hasLock, lockfiles = [], defaultB
     if (!runs.length) continue;
     const maxS = Math.max(...runs.map((n) => durations[n].max_s));
     const sampled = sum(runs.map((n) => durations[n].runs));
+    // How many sampled runs held the job, whatever its legs: three legs of a matrix in one run are
+    // one run's evidence. The patch sets a limit only from enough of them.
+    const inRuns = new Set(runs.flatMap((n) => durations[n].sampled_in || [])).size;
     const suggest = Math.max(T.timeoutFloorMin, Math.ceil((T.timeoutFactor * maxS) / 60 / 5) * 5);
     // Only a limit below the one the job already has is a fix: GitHub stops a job at 360 minutes
     // anyway, so a long job whose safe margin reaches that has nothing to tighten.
@@ -771,7 +779,7 @@ export function workflowFindings(w, { lockKey, hasLock, lockfiles = [], defaultB
     // taken as billed.
     const hostedRuns = sum(runs.map((n) => durations[n].hosted_runs ?? (w.hosted_share >= 0.5 ? durations[n].runs : 0)));
     const billed = 2 * hostedRuns > sampled && isPublic !== true;
-    if (t.isDefault || t.minutes > T.timeoutLoose * Math.max(maxS / 60, 1)) loose.push({ ...t, maxS, sampled, suggest, billed });
+    if (t.isDefault || t.minutes > T.timeoutLoose * Math.max(maxS / 60, 1)) loose.push({ ...t, maxS, sampled, inRuns, suggest, billed });
   }
   if (loose.length) {
     // The parts are kept so groupFindings can merge this finding across workflows into one.
@@ -922,7 +930,11 @@ const TIMEOUT_TRADEOFF = 'a run slower than the limit (a cold cache, a busy runn
 function timeoutText(parts) {
   const many = parts.length > 1;
   const jobs = parts.flatMap((p) => p.loose.map((t) => ({ ...t, workflow: p.workflow, path: p.path })));
-  const one = (t) => `${many ? `${t.workflow}: ` : ''}${t.id} (${t.isDefault ? 'no timeout-minutes, so GitHub\'s 360' : `timeout-minutes ${t.minutes}`}; longest of ${t.sampled} sampled run${t.sampled === 1 ? '' : 's'} ${fmtS(t.maxS)})`;
+  // A matrix is timed once for each leg: three legs in one run are three timings, not three runs.
+  const timings = (t) => (Number.isInteger(t.inRuns) && t.inRuns !== t.sampled
+    ? `${t.sampled} timings in ${t.inRuns} sampled run${t.inRuns === 1 ? '' : 's'}`
+    : `${t.sampled} sampled run${t.sampled === 1 ? '' : 's'}`);
+  const one = (t) => `${many ? `${t.workflow}: ` : ''}${t.id} (${t.isDefault ? 'no timeout-minutes, so GitHub\'s 360' : `timeout-minutes ${t.minutes}`}; longest of ${timings(t)} ${fmtS(t.maxS)})`;
   const shown = jobs.slice(0, many ? 6 : 5).map(one).join('; ') + (jobs.length > (many ? 6 : 5) ? `; and ${jobs.length - (many ? 6 : 5)} more` : '');
   const where = many ? ` in ${parts.length} workflows` : '';
   const thinNote = many
@@ -974,7 +986,7 @@ export function groupFindings(F) {
     const { evidence, example } = timeoutText(parts);
     const names = parts.map((p) => p.workflow);
     const merged = {
-      ...timeouts[0], evidence, example, parts: null,
+      ...timeouts[0], evidence, example, parts,
       workflow: `${names.length} workflows: ${names.slice(0, 5).join(', ')}${names.length > 5 ? ' and more' : ''}`,
     };
     F = [...F.filter((f) => !timeouts.includes(f)), merged];
@@ -1009,25 +1021,80 @@ export function groupFindings(F) {
  * @param {Awaited<ReturnType<import('./collect.mjs').collect>>} data
  */
 /**
- * The patches the report offers: for each "outdated runs keep going" finding, cancelOutdatedFix on
- * its workflow's file as collect read it, once per file. { workflow, what, path, patch } or
- * { workflow, what, path, refused }. A patch that cannot be built is a refusal, never an error: the
- * audit is reported whatever one workflow file holds. Pure.
+ * The patches the report offers, each against the workflow file as collect read it:
+ * - "outdated runs keep going": a concurrency group, once per file;
+ * - "actions not pinned to a commit": each tag moved to the commit it names, for every scanned file
+ *   that has one, only when the audit resolved the tags (`pins`, collect's `pins: true`);
+ * - "jobs without a working timeout": the limit the finding suggests on each of its jobs. A workflow
+ *   timed from too few runs gets none, and in any workflow a job that too few of the sampled runs
+ *   held (one behind an `if:` that seldom holds, however many matrix legs it has) is left: one run
+ *   is no measure of a job's slowest.
+ * `findings` are the grouped findings (the timeout finding still holds its parts). Returns
+ * { fixes, patch }: fixes are { workflow, what, path, patch, ... } or { workflow, what, path,
+ * refused, ... }, each patch standing on its own; `patch` is one diff per file holding every fix
+ * for it, checked together, for `git apply`. A patch that cannot be built is a refusal, never an
+ * error: the audit is reported whatever one workflow file holds. Pure.
  */
-export function patchesFor(findings, workflows, files = new Map()) {
+export function patchesFor(findings, workflows, files = new Map(), { scanFiles = new Map(), pins = null, repo = null } = {}) {
   const byName = new Map(workflows.map((w) => [w.workflow, w]));
+  const nameOf = new Map(workflows.filter((w) => w.path).map((w) => [w.path, w.workflow]));
+  const textOf = (path) => (scanFiles.has(path) ? scanFiles.get(path) : files.get(path));
+  // What to plan, in the findings' order; the planning itself goes file by file below, so the
+  // plans for one file follow one another and the file is parsed once for all of them.
+  const plans = [];
+  const ask = (workflow, what, path, make) => plans.push({ workflow, what, path, make, plan: null });
   const seen = new Set();
-  const out = [];
+  const once = (kind, path) => !seen.has(`${kind}\u0000${path}`) && Boolean(seen.add(`${kind}\u0000${path}`));
   for (const f of findings) {
-    if (f.what !== 'outdated runs keep going') continue;
-    const w = byName.get(f.workflow);
-    if (!w || !w.path || seen.has(w.path)) continue;
-    seen.add(w.path);
-    let fix;
-    try { fix = cancelOutdatedFix(w.path, files.get(w.path)); } catch { fix = { path: w.path, refused: 'the patch could not be built from this file; left for a hand edit' }; }
-    out.push({ workflow: f.workflow, what: f.what, ...fix });
+    if (f.what === 'outdated runs keep going') {
+      const w = byName.get(f.workflow);
+      if (w && w.path && once('cancel', w.path)) ask(f.workflow, f.what, w.path, () => planFix('cancel', w.path, textOf(w.path)));
+    } else if (f.what === 'actions not pinned to a commit' && pins) {
+      for (const [path, text] of scanFiles) {
+        if (scanWorkflow(text).unpinned.length && once('pins', path)) ask(nameOf.get(path) || path, f.what, path, () => planFix('pins', path, text, { pins, self: repo }));
+      }
+    } else if (f.what === 'jobs without a working timeout') {
+      // A file's jobs come from every workflow timed from it (two workflows can share one path
+      // when a file was removed and added again inside the window): a job named twice takes the
+      // longer limit, and is thin when either timing is. A job is thin by the sampled runs that
+      // held it, not by its executions: a matrix of three legs that ran once was seen once.
+      const byPath = new Map();
+      for (const part of f.parts || []) {
+        if (!part.path) continue;
+        if (!byPath.has(part.path)) byPath.set(part.path, { workflow: part.workflow, thin: null, jobs: new Map() });
+        const file = byPath.get(part.path);
+        if (part.thin !== null && part.thin !== undefined) file.thin = file.thin === null ? part.thin : Math.min(file.thin, part.thin);
+        for (const t of part.loose) {
+          const had = file.jobs.get(t.id);
+          file.jobs.set(t.id, { id: t.id, minutes: Math.max(t.suggest, had ? had.minutes : 0), inRuns: Math.min(t.inRuns ?? 0, had ? had.inRuns : Infinity) });
+        }
+      }
+      for (const [path, file] of byPath) {
+        if (!once('timeouts', path)) continue;
+        const skip = (j) => (j.inRuns < T.thinSample ? { skip: `it ran in only ${j.inRuns} of the sampled runs, too few to set a limit from (--per-workflow times more runs)` } : {});
+        ask(file.workflow, f.what, path, () => (file.thin !== null
+          ? { path, refused: `timed from only ${file.thin} successful run${file.thin === 1 ? '' : 's'}, too few to set a limit from (a longer window, --days, reads more)`, jobs: [], left: [] }
+          : planFix('timeouts', path, textOf(path), { jobs: [...file.jobs.values()].map((j) => ({ id: j.id, minutes: j.minutes, ...skip(j) })) })));
+      }
+    }
   }
-  return out;
+  // A file at a time: its plans, then one diff from those that hold together; one that does not is
+  // a refusal.
+  const byFile = new Map();
+  for (const p of plans) byFile.set(p.path, [...(byFile.get(p.path) || []), p]);
+  const patches = [];
+  for (const [path, asked] of byFile) {
+    for (const p of asked) p.plan = p.make();
+    const mine = asked.filter((p) => !p.plan.refused);
+    if (!mine.length) continue;
+    const { patch, dropped } = filePatch(path, textOf(path), mine.map((p) => p.plan));
+    for (const p of mine) if (dropped.includes(p.plan)) p.plan = { path, refused: 'it could not be combined with the other patches to this file; left for a hand edit' };
+    if (patch) patches.push(patch);
+  }
+  return {
+    fixes: plans.map(({ workflow, what, plan }) => ({ workflow, what, ...offeredFix(textOf(plan.path), plan) })),
+    patch: patches.join(''),
+  };
 }
 
 export function analyse(repo, data) {
@@ -1056,12 +1123,14 @@ function analyseParsed(repo, data) {
   // A finding that saves under a minute a week is noise next to the rest; one that saves developer
   // wait has no minutes to compare and always stays. A duplicate upload stays at any size: the run's
   // artifact shows it, the fix is one step, and the artifact's storage is not in the minutes.
-  const findings = groupFindings(raw).filter((f) => f.unit === 'wait' || f.unit === 'risk' || f.unit === 'guard' || f.unit === 'log' || f.what === 'an artifact that duplicates another upload' || f.saving >= T.minSavingWeek).map((f) => ({
+  const grouped = groupFindings(raw).filter((f) => f.unit === 'wait' || f.unit === 'risk' || f.unit === 'guard' || f.unit === 'log' || f.what === 'an artifact that duplicates another upload' || f.saving >= T.minSavingWeek);
+  const findings = grouped.map((f) => ({
     saving_min_week: round(f.saving, 1), unit: f.unit || 'job', workflow: f.workflow, what: f.what, evidence: f.evidence,
     fix: f.fix, tradeoff: f.tradeoff || '', example: f.example || '', confidence: f.confidence,
     // A log finding's figure is megabytes a week, not minutes; it rides beside the saving.
     ...(f.unit === 'log' ? { log_mb_week: f.log_mb_week } : {}),
   }));
+  const { fixes, patch } = patchesFor(grouped, workflows, data.files, { scanFiles: data.scanFiles || new Map(), pins: data.pins || null, repo });
   return {
     repo,
     covered_days: round(data.coveredDays, 2),
@@ -1079,9 +1148,11 @@ function analyseParsed(repo, data) {
     workflows,
     job_minutes_week_sampled: round(sum(workflows.map((w) => w.job_minutes_week)), 1),
     findings,
-    // A patch for each finding that has one (today: outdated runs keep going), against the workflow
-    // file the audit read, or the reason a file is left for a hand edit. One per file.
-    fixes: patchesFor(findings, workflows, data.files),
+    // A patch for each finding that has one (outdated runs, unpinned actions once their tags are
+    // resolved, jobs without a working timeout), against the workflow file the audit read, or the
+    // reason a file is left for a hand edit; and the one diff that holds them all, a file at a time.
+    fixes,
+    fix_patch: patch,
     saving_min_week_total: round(sum(findings.filter((f) => f.unit === 'job').map((f) => f.saving_min_week)), 1),
     billed_minutes_week_sampled: round(sum(workflows.map((w) => w.billed_minutes_week)), 1),
     billed_saving_min_week_total: round(sum(findings.filter((f) => f.unit === 'billed').map((f) => f.saving_min_week)), 1),

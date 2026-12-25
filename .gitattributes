@@ -1,2 +1,4 @@
 * text=auto eol=lf
 dist/** linguist-generated=true
+# A fuzz seed is its bytes: one with CRLF line ends stays as written.
+fuzz/seeds/** -text
