@@ -181,8 +181,8 @@ test('a matrix that ran in one sampled run is one run of evidence, whatever its 
   const file = ['on: push', 'jobs:', '  test:', '    runs-on: ubuntu-latest', '    steps:', '      - run: make', '  deploy:', "    if: github.ref == 'refs/heads/main'", '    strategy:', '      matrix:', '        region: [eu, us, ap]', '    runs-on: ubuntu-latest', '    steps:', '      - run: make deploy', ''].join('\n');
   const legs = ['eu', 'us', 'ap'].map((r) => timed(120, `deploy (${r})`));
   const a = analyse('o/r', data({ workflows: [{ name: 'CI', runs: runs(10), jobsPerRun: [[timed(240), ...legs], [timed(200)], [timed(220)]], file }] }));
-  // The advice counts the three executions it measured; the patch counts the one run.
-  assert.match(a.findings.find((f) => f.what === 'jobs without a working timeout').evidence, /deploy \(no timeout-minutes, so GitHub's 360; longest of 3 sampled runs/);
+  // The advice says what it measured, three timings in one run; the patch counts the one run.
+  assert.match(a.findings.find((f) => f.what === 'jobs without a working timeout').evidence, /test \(no timeout-minutes, so GitHub's 360; longest of 3 sampled runs 4\.0 min\); deploy \(no timeout-minutes, so GitHub's 360; longest of 3 timings in 1 sampled run 2\.0 min\)/);
   assert.deepEqual(a.workflows[0].job_durations['deploy (eu)'].sampled_in, [0]);
   assert.deepEqual(a.workflows[0].job_durations.test.sampled_in, [0, 1, 2]);
   const fx = a.fixes.find((f) => f.what === 'jobs without a working timeout');

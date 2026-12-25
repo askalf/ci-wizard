@@ -930,7 +930,11 @@ const TIMEOUT_TRADEOFF = 'a run slower than the limit (a cold cache, a busy runn
 function timeoutText(parts) {
   const many = parts.length > 1;
   const jobs = parts.flatMap((p) => p.loose.map((t) => ({ ...t, workflow: p.workflow, path: p.path })));
-  const one = (t) => `${many ? `${t.workflow}: ` : ''}${t.id} (${t.isDefault ? 'no timeout-minutes, so GitHub\'s 360' : `timeout-minutes ${t.minutes}`}; longest of ${t.sampled} sampled run${t.sampled === 1 ? '' : 's'} ${fmtS(t.maxS)})`;
+  // A matrix is timed once for each leg: three legs in one run are three timings, not three runs.
+  const timings = (t) => (Number.isInteger(t.inRuns) && t.inRuns !== t.sampled
+    ? `${t.sampled} timings in ${t.inRuns} sampled run${t.inRuns === 1 ? '' : 's'}`
+    : `${t.sampled} sampled run${t.sampled === 1 ? '' : 's'}`);
+  const one = (t) => `${many ? `${t.workflow}: ` : ''}${t.id} (${t.isDefault ? 'no timeout-minutes, so GitHub\'s 360' : `timeout-minutes ${t.minutes}`}; longest of ${timings(t)} ${fmtS(t.maxS)})`;
   const shown = jobs.slice(0, many ? 6 : 5).map(one).join('; ') + (jobs.length > (many ? 6 : 5) ? `; and ${jobs.length - (many ? 6 : 5)} more` : '');
   const where = many ? ` in ${parts.length} workflows` : '';
   const thinNote = many
