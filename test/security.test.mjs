@@ -223,7 +223,7 @@ test('the HTML report loads nothing from anywhere', () => {
   assert.doesNotMatch(page, /<link[^>]+href=|<script[^>]+src=|https?:\/\/fonts\.|@import|url\(\s*['"]?https?:/i);
 });
 
-import { MAX_PATCH_CHARS, cancelOutdatedFix, pinFix, timeoutFix } from '../src/fix.mjs';
+import { MAX_PATCH_ALIASES, MAX_PATCH_BYTES, cancelOutdatedFix, pinFix, timeoutFix } from '../src/fix.mjs';
 import { parseWorkflow } from '../src/workflow.mjs';
 
 test('a workflow file cannot print through the YAML parser to the terminal', async () => {
@@ -285,7 +285,25 @@ test('planning a patch takes time that grows with the file, whatever the file ho
   assert.ok(keys.ms < 6000, `took ${keys.ms.toFixed(0)} ms`);
   assert.equal(cancelOutdatedFix(path, `${many}k7: 2\n`).refused, 'the file does not parse as YAML');
   assert.equal(cancelOutdatedFix(path, `${head}      - run: make\n        run: make\n`).refused, 'the file does not parse as YAML');
-  // And no patch is planned for a file past the cap at all.
-  const long = `${head}      - run: make\n${'# pad\n'.repeat(MAX_PATCH_CHARS / 6)}`;
+  // Nine hundred anchors, each repeated once in the env: every alias is resolved in one pass over
+  // the file, not by a walk of the whole document each. The same file without them is the measure.
+  const env = (alias) => Array.from({ length: 900 }, (_, i) => `      A${i}: &a${i} v\n      B${i}: ${alias ? `*a${i}` : 'v'}\n`).join('');
+  const withEnv = (alias) => `on: pull_request\njobs:\n  t:\n    runs-on: ubuntu-latest\n    env:\n${env(alias)}    steps:\n      - uses: actions/checkout@v4\n`;
+  const flat = took(() => pinFix(path, withEnv(false), { pins }));
+  const aliased = took(() => pinFix(path, withEnv(true), { pins }));
+  assert.equal(aliased.r.references, 1);
+  assert.ok(aliased.ms < 2.5 * flat.ms + 250, `took ${aliased.ms.toFixed(0)} ms with the aliases, ${flat.ms.toFixed(0)} ms without`);
+  // Past the cap on aliases no patch is planned: turning them into a value is the parser's work,
+  // and it grows with the square of their number.
+  const pairs = Array.from({ length: MAX_PATCH_ALIASES + 1 }, (_, i) => `      A${i}: &a${i} v\n      B${i}: *a${i}\n`).join('');
+  const tooMany = took(() => pinFix(path, `on: pull_request\njobs:\n  t:\n    runs-on: ubuntu-latest\n    env:\n${pairs}    steps:\n      - uses: actions/checkout@v4\n`, { pins }));
+  assert.equal(tooMany.r.refused, 'the file has more than 1000 YAML aliases, too many to plan a patch for');
+  assert.ok(tooMany.ms < 2000, `took ${tooMany.ms.toFixed(0)} ms`);
+  // And no patch is planned for a file past the cap on its length, counted in bytes: 200,000
+  // characters of three bytes each are past it.
+  const long = `${head}      - run: make\n${'# pad\n'.repeat(MAX_PATCH_BYTES / 6)}`;
   assert.equal(cancelOutdatedFix(path, long).refused, 'the file is longer than 512 KB, too long to plan a patch for');
+  const wide = `${head}      - run: make\n# ${'\u4e2d'.repeat(200000)}\n`;
+  assert.ok(wide.length < MAX_PATCH_BYTES);
+  assert.equal(cancelOutdatedFix(path, wide).refused, 'the file is longer than 512 KB, too long to plan a patch for');
 });

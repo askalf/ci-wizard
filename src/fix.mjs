@@ -23,14 +23,18 @@ const PLAIN_PATH = /^[A-Za-z0-9_.-]+(?:\/[A-Za-z0-9_.-]+)*$/;
 // so nothing of it can end the comment, the line or the request path.
 const PLAIN_TAG = /^[A-Za-z0-9_][A-Za-z0-9_.+/-]*$/;
 const NAME = /^[A-Za-z0-9_.-]+$/;
-// No patch is planned for a file longer than this, in characters. Planning reads a file a few times
-// over, in time that grows with its length; a workflow file is a few kilobytes, and one of half a
-// megabyte is not a file to edit by patch.
-export const MAX_PATCH_CHARS = 512 * 1024;
+// No patch is planned for a file longer than this, in bytes of UTF-8. Planning reads a file a few
+// times over, in time that grows with its length; a workflow file is a few kilobytes, and one of
+// half a megabyte is not a file to edit by patch.
+export const MAX_PATCH_BYTES = 512 * 1024;
+// Nor for a file with more aliases than this. The parser resolves each alias by going through the
+// anchors written before it, so turning a document into a value takes time that grows with the
+// square of their number; a workflow that uses anchors has a handful.
+export const MAX_PATCH_ALIASES = 1000;
 // How a file is parsed here. logLevel: the parser keeps its warnings on the document, but converting
 // one to a value would print some (a key that is a collection, quoted from the file) through the
 // process. uniqueKeys: the parser's own check compares each key of a mapping with every key before
-// it, which is minutes for a file of a few hundred kilobytes of keys; repeatsKey makes the same
+// it, which is minutes for a file of a few hundred kilobytes of keys; documentOf makes the same
 // check in one pass.
 const READ = { logLevel: 'error', uniqueKeys: false };
 
@@ -153,10 +157,24 @@ export function editsPatch(path, text, edits) {
   return `${out.join('\n')}\n`;
 }
 
-/** Whether a mapping of the document writes a scalar key twice, which the parser calls an error. One pass. */
-function repeatsKey(doc) {
+/**
+ * The text's one YAML document, { doc }, or { refused } with the reason it is none a patch is
+ * planned for: more than one document, a parse error, a key written twice in a mapping (which the
+ * parser calls an error, and READ leaves to this), or more aliases than MAX_PATCH_ALIASES. The
+ * last two are counted in one pass over the document.
+ */
+function documentOf(text) {
+  const docs = parseAllDocuments(text, READ);
+  if (docs.length !== 1) return { refused: 'the file holds more than one YAML document' };
+  const doc = docs[0];
+  if (doc.errors.length) return { refused: 'the file does not parse as YAML' };
+  let aliases = 0;
   let twice = false;
   visit(doc, {
+    Alias() {
+      aliases += 1;
+      return aliases > MAX_PATCH_ALIASES ? visit.BREAK : undefined;
+    },
     Map(_, map) {
       const seen = new Set();
       for (const pair of map.items) {
@@ -170,29 +188,23 @@ function repeatsKey(doc) {
       return undefined;
     },
   });
-  return twice;
-}
-
-/** The text's one YAML document when it parses with no error and no key written twice; null otherwise. */
-function documentOf(text) {
-  const docs = parseAllDocuments(text, READ);
-  return docs.length === 1 && !docs[0].errors.length && !repeatsKey(docs[0]) ? docs[0] : null;
+  if (twice) return { refused: 'the file does not parse as YAML' };
+  if (aliases > MAX_PATCH_ALIASES) return { refused: `the file has more than ${MAX_PATCH_ALIASES} YAML aliases, too many to plan a patch for` };
+  return { doc };
 }
 
 /**
  * The file as the patches read it: { doc, top, js }, or { refused } with the reason for a file no
- * patch is written for: one that was not read, is longer than MAX_PATCH_CHARS, does not parse,
- * holds more than one document, is not a block mapping at the top, or has a name a diff header
- * cannot carry as it is.
+ * patch is written for: one that was not read, is longer than MAX_PATCH_BYTES, is none documentOf
+ * gives, is not a block mapping at the top, or has a name a diff header cannot carry as it is.
  */
 function readable(path, text) {
   const no = (refused) => ({ refused });
   if (!PLAIN_PATH.test(String(path)) || String(path).split('/').some((s) => s === '.' || s === '..')) return no('the file\'s name has characters a patch header cannot carry as they are');
   if (typeof text !== 'string' || !text.trim()) return no('the workflow file was not read');
-  if (text.length > MAX_PATCH_CHARS) return no(`the file is longer than ${MAX_PATCH_CHARS / 1024} KB, too long to plan a patch for`);
-  if (parseAllDocuments(text, READ).length !== 1) return no('the file holds more than one YAML document');
-  const doc = documentOf(text);
-  if (!doc) return no('the file does not parse as YAML');
+  if (Buffer.byteLength(text, 'utf8') > MAX_PATCH_BYTES) return no(`the file is longer than ${MAX_PATCH_BYTES / 1024} KB, too long to plan a patch for`);
+  const { doc, refused } = documentOf(text);
+  if (refused) return no(refused);
   const top = doc.contents;
   if (!isMap(top) || top.flow) return no('the top level is not a block mapping');
   // A document can parse with no error and still fail to convert: an alias that names no anchor
@@ -242,10 +254,10 @@ function setAt(js, path, value) {
  */
 function patched(text, plans) {
   try {
-    const want = unshared(documentOf(text).toJS());
+    const want = unshared(documentOf(text).doc.toJS());
     for (const p of plans) p.apply(want);
     const after = applyEdits(text, plans.flatMap((p) => p.edits));
-    const again = documentOf(after);
+    const again = documentOf(after).doc;
     return again && isDeepStrictEqual(again.toJS(), want) ? after : null;
   } catch {
     return null;
@@ -332,11 +344,22 @@ export function pinTargets(files, { self = null } = {}) {
 function pinPlan(text, { doc, top }, { pins = new Map(), self = null } = {}) {
   // Every place a reference is read from, following aliases: `direct` ones are written right there
   // in the text; the others repeat a node written elsewhere. `within` holds the nodes around it.
+  // Where each alias points, read in one pass in the order the file is written: an alias takes
+  // the nearest node before it that carries its anchor. (The parser's own resolve walks the whole
+  // document for each alias.)
+  const anchors = new Map();
+  const pointsAt = new Map();
+  visit(doc, {
+    Node(_, node) {
+      if (isAlias(node)) pointsAt.set(node, anchors.get(node.source));
+      else if (node.anchor) anchors.set(node.anchor, node);
+    },
+  });
   const followed = new Set();
   const through = (node) => {
     if (!isAlias(node)) return node;
     followed.add(node);
-    return node.resolve(doc);
+    return pointsAt.get(node);
   };
   const sites = [];
   const jobsRaw = pairOf(top, 'jobs')?.value;
@@ -359,7 +382,7 @@ function pinPlan(text, { doc, top }, { pins = new Map(), self = null } = {}) {
   }
   // What an alias the walk did not follow points at: a value repeated outside a reference.
   const repeated = new Set();
-  visit(doc, { Alias: (_, node) => { if (!followed.has(node)) repeated.add(node.resolve(doc)); } });
+  for (const [alias, node] of pointsAt) if (!followed.has(alias)) repeated.add(node);
 
   // A file is read in time that grows with its size, whatever it holds: the same reference on
   // every line, every reference on one line, a comment of a million spaces. So a line is found

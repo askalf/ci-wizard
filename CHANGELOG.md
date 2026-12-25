@@ -43,7 +43,8 @@ written as one diff, so `git apply` takes the whole file at once.
   compares each key of a mapping with all before it: a file of 20,000 keys could hold an audit for
   twenty seconds, and a larger one for minutes (patches are planned in every audit, with `--fix` or
   without). The file is now read without that check and a repeated key is found in one pass. A
-  file longer than 512 KB gets no patch.
+  file longer than 512 KB, or with more than 1,000 YAML aliases, gets no patch: the parser's work
+  on aliases grows with the square of their number.
 - A fourth fuzz target, `fix_patch`: the three patches planned for a hostile workflow file, each
   diff applied by a unified-diff reader written apart from the code that makes it, and each patched
   file compared with the original outside what the patches set.

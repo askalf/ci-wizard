@@ -9380,7 +9380,8 @@ var CONTEXT = 3;
 var PLAIN_PATH = /^[A-Za-z0-9_.-]+(?:\/[A-Za-z0-9_.-]+)*$/;
 var PLAIN_TAG = /^[A-Za-z0-9_][A-Za-z0-9_.+/-]*$/;
 var NAME = /^[A-Za-z0-9_.-]+$/;
-var MAX_PATCH_CHARS = 512 * 1024;
+var MAX_PATCH_BYTES = 512 * 1024;
+var MAX_PATCH_ALIASES = 1e3;
 var READ = { logLevel: "error", uniqueKeys: false };
 function cancelBlock(unit) {
   const pad = " ".repeat(unit);
@@ -9476,9 +9477,18 @@ function editsPatch(path, text, edits) {
   return `${out.join("\n")}
 `;
 }
-function repeatsKey(doc) {
+function documentOf(text) {
+  const docs = (0, import_yaml2.parseAllDocuments)(text, READ);
+  if (docs.length !== 1) return { refused: "the file holds more than one YAML document" };
+  const doc = docs[0];
+  if (doc.errors.length) return { refused: "the file does not parse as YAML" };
+  let aliases = 0;
   let twice = false;
   (0, import_yaml2.visit)(doc, {
+    Alias() {
+      aliases += 1;
+      return aliases > MAX_PATCH_ALIASES ? import_yaml2.visit.BREAK : void 0;
+    },
     Map(_, map) {
       const seen = /* @__PURE__ */ new Set();
       for (const pair of map.items) {
@@ -9492,20 +9502,17 @@ function repeatsKey(doc) {
       return void 0;
     }
   });
-  return twice;
-}
-function documentOf(text) {
-  const docs = (0, import_yaml2.parseAllDocuments)(text, READ);
-  return docs.length === 1 && !docs[0].errors.length && !repeatsKey(docs[0]) ? docs[0] : null;
+  if (twice) return { refused: "the file does not parse as YAML" };
+  if (aliases > MAX_PATCH_ALIASES) return { refused: `the file has more than ${MAX_PATCH_ALIASES} YAML aliases, too many to plan a patch for` };
+  return { doc };
 }
 function readable(path, text) {
-  const no = (refused) => ({ refused });
+  const no = (refused2) => ({ refused: refused2 });
   if (!PLAIN_PATH.test(String(path)) || String(path).split("/").some((s) => s === "." || s === "..")) return no("the file's name has characters a patch header cannot carry as they are");
   if (typeof text !== "string" || !text.trim()) return no("the workflow file was not read");
-  if (text.length > MAX_PATCH_CHARS) return no(`the file is longer than ${MAX_PATCH_CHARS / 1024} KB, too long to plan a patch for`);
-  if ((0, import_yaml2.parseAllDocuments)(text, READ).length !== 1) return no("the file holds more than one YAML document");
-  const doc = documentOf(text);
-  if (!doc) return no("the file does not parse as YAML");
+  if (Buffer.byteLength(text, "utf8") > MAX_PATCH_BYTES) return no(`the file is longer than ${MAX_PATCH_BYTES / 1024} KB, too long to plan a patch for`);
+  const { doc, refused } = documentOf(text);
+  if (refused) return no(refused);
   const top = doc.contents;
   if (!(0, import_yaml2.isMap)(top) || top.flow) return no("the top level is not a block mapping");
   let js;
@@ -9538,10 +9545,10 @@ function setAt(js, path, value) {
 }
 function patched(text, plans) {
   try {
-    const want = unshared(documentOf(text).toJS());
+    const want = unshared(documentOf(text).doc.toJS());
     for (const p of plans) p.apply(want);
     const after = applyEdits(text, plans.flatMap((p) => p.edits));
-    const again = documentOf(after);
+    const again = documentOf(after).doc;
     return again && isDeepStrictEqual(again.toJS(), want) ? after : null;
   } catch {
     return null;
@@ -9594,11 +9601,19 @@ function pinTargets(files, { self = null } = {}) {
   return [...out.values()];
 }
 function pinPlan(text, { doc, top }, { pins = /* @__PURE__ */ new Map(), self = null } = {}) {
+  const anchors = /* @__PURE__ */ new Map();
+  const pointsAt = /* @__PURE__ */ new Map();
+  (0, import_yaml2.visit)(doc, {
+    Node(_, node) {
+      if ((0, import_yaml2.isAlias)(node)) pointsAt.set(node, anchors.get(node.source));
+      else if (node.anchor) anchors.set(node.anchor, node);
+    }
+  });
   const followed = /* @__PURE__ */ new Set();
   const through = (node) => {
     if (!(0, import_yaml2.isAlias)(node)) return node;
     followed.add(node);
-    return node.resolve(doc);
+    return pointsAt.get(node);
   };
   const sites = [];
   const jobsRaw = pairOf(top, "jobs")?.value;
@@ -9620,9 +9635,7 @@ function pinPlan(text, { doc, top }, { pins = /* @__PURE__ */ new Map(), self = 
     });
   }
   const repeated = /* @__PURE__ */ new Set();
-  (0, import_yaml2.visit)(doc, { Alias: (_, node) => {
-    if (!followed.has(node)) repeated.add(node.resolve(doc));
-  } });
+  for (const [alias, node] of pointsAt) if (!followed.has(alias)) repeated.add(node);
   const { lines } = linesOf(text);
   const starts = lineStarts(text);
   const editedLines = /* @__PURE__ */ new Set();
