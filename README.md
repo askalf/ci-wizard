@@ -129,7 +129,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
-      - uses: askalf/ci-wizard@dc6296285702b627bcfb80f2e91524575fa7b023 # v0.5.1
+      - uses: askalf/ci-wizard@a8de0d19a887dd743040dbab614b60a1fc772ed4 # v0.6.0
 ```
 
 The report lands in the job summary, and in `$RUNNER_TEMP/ci-wizard/report.md` with `report.json`
@@ -148,7 +148,7 @@ read the repository. Near the API rate limit it writes no report, warns, and pas
 Outputs: `report-path`, `findings`.
 
 Pin the action to a release commit's full SHA, not to a tag: ci-wizard's own scan flags a tag pin,
-because a tag can be moved to other code. `gh api repos/askalf/ci-wizard/commits/v0.5.1 --jq .sha`
+because a tag can be moved to other code. `gh api repos/askalf/ci-wizard/commits/v0.6.0 --jq .sha`
 prints the SHA of a release, and Dependabot or Renovate propose new pins as releases come.
 
 ### Rate limits
@@ -173,7 +173,7 @@ its client ID as a variable and its key as a secret, and mint a token in the job
           owner: ${{ github.repository_owner }}
           permission-actions: read
           permission-contents: read
-      - uses: askalf/ci-wizard@dc6296285702b627bcfb80f2e91524575fa7b023 # v0.5.1
+      - uses: askalf/ci-wizard@a8de0d19a887dd743040dbab614b60a1fc772ed4 # v0.6.0
         with:
           token: ${{ steps.app.outputs.token }}
 ```
