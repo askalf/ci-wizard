@@ -35,8 +35,10 @@ Token: GITHUB_TOKEN or GH_TOKEN, else \`gh auth token\`.
   --json             print the report as JSON instead of markdown
   --save FILE        also save the JSON report, as a baseline for compare
   --html FILE        also write the report as an HTML page
-  --fix FILE         also write the patches the report offers, one file for \`git apply\`
-                     (today: a concurrency group that cancels a pull request's outdated runs)
+  --fix FILE         also write the patches the report offers, one file for \`git apply\`: a
+                     concurrency group that cancels a pull request's outdated runs, each action
+                     pinned to the commit its tag names today (one more API call for each
+                     distinct reference), and a timeout on each job that has none
 
 The method: audit and --save before.json, make one change, let it run, audit again with
 --save after.json, then \`ci-wizard compare before.json after.json\` shows what moved.`;
@@ -201,7 +203,7 @@ export async function main(argv = process.argv.slice(2), { env = process.env, st
   let a;
   try {
     const only = values.only.flatMap((v) => v.split(',')).map((v) => v.trim()).filter(Boolean);
-    a = await audit({ repo, token, fetchImpl, baseUrl: apiBase(env), days, workflows, perWorkflow, maxRuns, only, onProgress });
+    a = await audit({ repo, token, fetchImpl, baseUrl: apiBase(env), days, workflows, perWorkflow, maxRuns, only, fix: Boolean(values.fix), onProgress });
   } catch (err) {
     if (live) stderr.write('\r\x1b[K');
     stderr.write(`ci-wizard: ${err.message}\n`);
@@ -221,14 +223,21 @@ export async function main(argv = process.argv.slice(2), { env = process.env, st
   if (values.save) stderr.write(`ci-wizard: saved ${values.save}; after a change has run a while, save another report and run \`ci-wizard compare ${values.save} <after>.json\`\n`);
   if (values.fix) {
     const fixes = a.fixes || [];
-    const patches = fixes.filter((f) => f.patch);
-    if (patches.length) {
-      writeFileSync(values.fix, patches.map((f) => f.patch).join(''));
-      stderr.write(`ci-wizard: wrote ${patches.length} patch${patches.length === 1 ? '' : 'es'} to ${values.fix} (${patches.map((f) => plain(f.path)).join(', ')}); check it, then \`git apply ${values.fix}\` in a checkout of the default branch\n`);
+    const files = [...new Set(fixes.filter((f) => f.patch).map((f) => f.path))];
+    if (a.fix_patch && files.length) {
+      writeFileSync(values.fix, a.fix_patch);
+      stderr.write(`ci-wizard: wrote ${files.length} patch${files.length === 1 ? '' : 'es'} to ${values.fix} (${files.map((f) => plain(f)).join(', ')}); check it, then \`git apply ${values.fix}\` in a checkout of the default branch\n`);
+      const pinned = fixes.reduce((n, f) => n + (f.patch && Number.isInteger(f.references) ? f.references : 0), 0);
+      if (pinned) stderr.write(`ci-wizard: ${pinned} action reference${pinned === 1 ? '' : 's'} pinned to the commit each tag names today; check them against the actions' releases before you apply\n`);
     } else {
       stderr.write(`ci-wizard: no patch to write${fixes.length ? '' : ': no finding of this audit has one'}; ${values.fix} was not written\n`);
     }
-    for (const f of fixes.filter((x) => !x.patch)) stderr.write(`ci-wizard: no patch for ${plain(f.path)} (${plain(f.workflow)}): ${plain(f.refused)}\n`);
+    const one = (s) => plain(s).replace(/\n/g, ' ');
+    // A file with no patch says why once: by its own reason, or by the references or jobs it lists.
+    for (const f of fixes.filter((x) => !x.patch && !(x.left || []).length)) stderr.write(`ci-wizard: no patch for ${one(f.path)} (${one(f.what)}): ${one(f.refused)}\n`);
+    for (const f of fixes) {
+      for (const l of f.left || []) stderr.write(`ci-wizard: left for a hand edit in ${one(f.path)}: ${one(l.uses ?? `job ${l.job}`)} (${one(l.reason)})\n`);
+    }
   }
   return 0;
 }

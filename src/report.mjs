@@ -100,6 +100,56 @@ const GUARDS = {
 };
 const guardsAgainst = (f) => GUARDS[f.what] || null;
 
+/**
+ * The line under a finding that says what `--fix FILE` writes for it and what it leaves for a hand
+ * edit, from the report's `fixes`; null for a finding with no patch to speak of. A report saved by
+ * an older version has fewer fields on a fix, and still renders.
+ */
+function patchNote(a, f) {
+  const fixes = (Array.isArray(a.fixes) ? a.fixes : []).filter((x) => x && x.what === f.what);
+  const code = (t) => md(`\`${t}\``);
+  const some = (xs, n, one) => `${xs.slice(0, n).map(one).join('; ')}${xs.length > n ? `; and ${xs.length - n} more` : ''}`;
+  const done = fixes.filter((x) => x.patch);
+  const paths = [...new Set(done.map((x) => x.path))];
+  const where = paths.length === 1 ? code(paths[0]) : `${paths.length} files (${some(paths, 4, code)})`;
+  // A file with no patch says why once: by its own reason, or by the references or jobs it lists.
+  const left = fixes.flatMap((x) => (Array.isArray(x.left) ? x.left : []).map((l) => ({ ...l, path: x.path })));
+  const refused = fixes.filter((x) => !x.patch && !(Array.isArray(x.left) && x.left.length));
+  const reasons = some(refused, 3, (x) => `${code(x.path)}: ${md(x.refused)}`);
+  // With a patch for some files, the others follow it; with none at all, the reasons are the line.
+  const none = !refused.length ? '' : ` No patch for ${reasons}.`;
+  const nothing = refused.length ? `**Patch:** none for ${reasons}.` : '**Patch:** none.';
+  if (f.what === 'outdated runs keep going') {
+    const fx = fixes.find((x) => x.workflow === f.workflow);
+    if (!fx) return null;
+    return fx.patch
+      ? `**Patch:** \`--fix FILE\` writes it for ${code(fx.path)}, checked to parse back to the same workflow plus the group; apply it with \`git apply FILE\`.`
+      : `**Patch:** none for ${code(fx.path)}: ${md(fx.refused)}.`;
+  }
+  if (f.what === 'actions not pinned to a commit') {
+    // No fix at all: the audit did not resolve the tags, which only `--fix` asks for.
+    if (!fixes.length) return '**Patch:** `--fix FILE` also resolves each tag to the commit it names today (one more API call for each distinct reference) and writes the pins as a patch for `git apply`.';
+    const seen = new Set();
+    const hand = left.filter((l) => !seen.has(`${l.uses}\u0000${l.reason}`) && seen.add(`${l.uses}\u0000${l.reason}`));
+    const byHand = hand.length ? ` Left for a hand edit: ${some(hand, 5, (l) => `${code(l.uses)} (${md(l.reason)})`)}.` : '';
+    const refs = done.reduce((n, x) => n + (num(x.references) ? x.references : 0), 0);
+    const lead = done.length
+      ? `**Patch:** \`--fix FILE\` pins ${plural(refs, 'reference')} in ${where} to the commit each tag names today, the tag kept in a comment; each file is checked to parse back to the same workflow with only those references changed. Check the commits against the actions' releases, then \`git apply FILE\`.`
+      : nothing;
+    return `${lead}${byHand}${done.length ? none : ''}`;
+  }
+  if (f.what === 'jobs without a working timeout') {
+    if (!fixes.length) return null;
+    const byHand = left.length ? ` Left for a hand edit: ${some(left, 5, (l) => `${md(l.job)} in ${code(l.path)} (${md(l.reason)})`)}.` : '';
+    const jobs = done.reduce((n, x) => n + (Array.isArray(x.jobs) ? x.jobs.length : 0), 0);
+    const lead = done.length
+      ? `**Patch:** \`--fix FILE\` sets \`timeout-minutes\` on ${plural(jobs, 'job')} in ${where}, each to the limit suggested here, checked to parse back to the same workflow plus the limits; apply it with \`git apply FILE\`.`
+      : nothing;
+    return `${lead}${byHand}${done.length ? none : ''}`;
+  }
+  return null;
+}
+
 export function savingText(f) {
   if (isRisk(f)) return 'a security and stability risk, not minutes';
   if (f.unit === 'log') return num(f.log_mb_week) ? `about ${f.log_mb_week} MB of log a week (measured), not minutes` : 'log volume, not minutes';
@@ -204,12 +254,8 @@ export function report(a, { maxFindings = 8 } = {}) {
       L.push(`**Fix:** ${md(f.fix)}.${f.tradeoff ? '  ' : ''}`);
       if (f.tradeoff) L.push(`**Trade-off:** ${md(f.tradeoff)}.`);
       if (f.example) L.push('', ...fence(f.example));
-      const fx = (a.fixes || []).find((x) => x.what === f.what && x.workflow === f.workflow);
-      if (fx) {
-        L.push('', fx.patch
-          ? `**Patch:** \`--fix FILE\` writes it for ${md(`\`${fx.path}\``)}, checked to parse back to the same workflow plus the group; apply it with \`git apply FILE\`.`
-          : `**Patch:** none for ${md(`\`${fx.path}\``)}: ${md(fx.refused)}.`);
-      }
+      const note = patchNote(a, f);
+      if (note) L.push('', note);
       L.push('');
     });
     if (a.findings.length > maxFindings) L.push(`${plural(a.findings.length - maxFindings, 'smaller finding')} not shown; the JSON report (\`--json\`) lists all of them.`, '');

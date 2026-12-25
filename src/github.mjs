@@ -135,9 +135,9 @@ export function createClient({ token, fetchImpl = globalThis.fetch, baseUrl = 'h
   // no token. It says which budget an audit drew on, and so whether a larger one is available.
   let limit = null;
 
-  async function request(path, { raw = false, redirect = false } = {}) {
+  async function request(path, { raw = false, redirect = false, accept = null } = {}) {
     const headers = {
-      Accept: raw ? 'application/vnd.github.raw' : 'application/vnd.github+json',
+      Accept: accept || (raw ? 'application/vnd.github.raw' : 'application/vnd.github+json'),
       'X-GitHub-Api-Version': '2022-11-28',
       'User-Agent': 'ci-wizard',
     };
@@ -277,6 +277,9 @@ export function createClient({ token, fetchImpl = globalThis.fetch, baseUrl = 'h
   return {
     get: (path) => limited(path),
     getRaw: (path) => limited(path, { raw: true }),
+    // A commit endpoint answered as the commit's SHA alone (the sha media type): the commit a tag
+    // names is read without the commit itself, whose answer lists every file it changed.
+    getSha: (path) => limited(path, { raw: true, accept: 'application/vnd.github.sha' }),
     sizeOf,
     fileOf,
     get calls() {

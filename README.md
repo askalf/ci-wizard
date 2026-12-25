@@ -11,7 +11,7 @@
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
 
 ```sh
-npx ci-wizard@0.5.1 owner/repo
+npx ci-wizard@0.6.0 owner/repo
 ```
 
 <img src="https://raw.githubusercontent.com/askalf/ci-wizard/main/docs/img/report.png" alt="The HTML report for askalf/ci: 183 job-minutes a week across 8 sampled workflows, 5 findings ranked by estimated saving, the first a self-hosted wrap-up tail with its fix and trade-off" width="860">
@@ -25,14 +25,14 @@ reads the workflow file for the cause before it says so, and it scans every work
 security mistakes a supply-chain review starts with.
 
 - **Evidence, not hunches.** Every finding says where it is, what it saves, how it was measured, and how sure it is: *confirmed* by the workflow file, *measured*, or *cause inferred*.
-- **A fix you can paste.** Each fix is an option with its trade-off, with YAML written for that workflow's own steps.
+- **A fix you can paste, or apply.** Each fix is an option with its trade-off, with YAML written for that workflow's own steps. `--fix` writes the mechanical ones as a patch: every action pinned to its commit, outdated runs cancelled, a timeout on each job that has none.
 - **Proof after the change.** `--save` a baseline, make one change, audit again, and `compare` shows what moved.
-- **Read-only.** GET requests to the GitHub API, and for two rules a HEAD or GET of a job log or artifact at the address GitHub redirects to. Nothing is cloned, nothing from the repository runs, nothing is written to it.
+- **Read-only.** GET requests to the GitHub API, and for two rules a HEAD or GET of a job log or artifact at the address GitHub redirects to. Nothing is cloned, nothing from the repository runs, nothing is written to it: a patch is a file for you to apply.
 - **No dependencies at run time.** The CLI and the action are each one bundled file. Releases are built in CI, with npm provenance and a Sigstore attestation.
 
 ## Contents
 
-- [Quick start](#quick-start): the CLI, the GitHub Action, rate limits
+- [Quick start](#quick-start): the CLI, patches, the GitHub Action, rate limits
 - [What it finds](#what-it-finds): security risks, guards, savings
 - [Reading a report](#reading-a-report)
 - [The method](#the-method): measure, diagnose, confirm, prove
@@ -45,11 +45,11 @@ security mistakes a supply-chain review starts with.
 ### From the command line
 
 ```sh
-npx ci-wizard@0.5.1 owner/repo                          # the report, as markdown
-npx ci-wizard@0.5.1 owner/repo --html audit.html        # also a self-contained page
-npx ci-wizard@0.5.1 owner/repo --save before.json       # also a baseline for compare
-npx ci-wizard@0.5.1 owner/repo --fix fix.patch          # also the patches it offers, for git apply
-npx ci-wizard@0.5.1 compare before.json after.json      # did the fix work?
+npx ci-wizard@0.6.0 owner/repo                          # the report, as markdown
+npx ci-wizard@0.6.0 owner/repo --html audit.html        # also a self-contained page
+npx ci-wizard@0.6.0 owner/repo --save before.json       # also a baseline for compare
+npx ci-wizard@0.6.0 owner/repo --fix fix.patch          # also its patches, for git apply
+npx ci-wizard@0.6.0 compare before.json after.json      # did the fix work?
 ```
 
 The repository can be `owner/repo`, a GitHub URL or an SSH remote. Left out, it is the origin of the
@@ -66,7 +66,7 @@ checkout you run it in. The token comes from `GITHUB_TOKEN` or `GH_TOKEN`, other
 | `--json` | | print the report as JSON instead of markdown |
 | `--save FILE` | | also save the JSON report, as a baseline for `compare` |
 | `--html FILE` | | also write the report as an HTML page |
-| `--fix FILE` | | also write the patches the report offers as one file for `git apply`: today, a concurrency group that cancels a pull request's outdated runs (see `docs/rules.md`) |
+| `--fix FILE` | | also write the patches the report offers as one file for `git apply` (see [Patches](#patches)) |
 
 Exit codes: `0` report written, `1` repository not found or not readable, no runs in the window, or
 an API error, `2` usage error, `3` stopped near the rate limit.
@@ -74,6 +74,44 @@ an API error, `2` usage error, `3` stopped near the rate limit.
 The GitHub CLI's token usually has write access to all your repositories. ci-wizard
 sends it only with GET requests, but a fine-grained token with just **Actions: read** and
 **Contents: read** is the least you can grant.
+
+### Patches
+
+`--fix FILE` writes the fixes that are a mechanical edit of a workflow file, as one diff for
+`git apply`:
+
+| Finding | What the patch does |
+| --- | --- |
+| actions not pinned to a commit | moves each tag to the commit it names today, and keeps the tag in a comment so Dependabot or Renovate go on proposing new pins |
+| outdated runs keep going | adds a concurrency group that cancels a pull request's outdated runs and leaves every other run alone |
+| jobs without a working timeout | sets `timeout-minutes` on each job that has none and ran in at least 3 sampled runs, at 3 times its own longest |
+
+```diff
+--- a/.github/workflows/ci.yml
++++ b/.github/workflows/ci.yml
+@@ -5,6 +5,7 @@
+ jobs:
+   test:
+     runs-on: ubuntu-latest
++    timeout-minutes: 15
+     steps:
+-      - uses: actions/checkout@v7.0.1
++      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+       - run: npm test
+```
+
+Every patch is checked before it is offered: the patched file must parse back to the same workflow
+with exactly that change, and the patches to one file are checked again together. What a patch
+cannot change safely it leaves alone and names with the reason: a reference to a branch rather
+than a tag, a reference inside `{ }` where no comment can follow it, a workflow or a job timed
+from fewer than 3 runs, a job that already has a timeout, a file that already has a concurrency
+setting. The report says the same under each finding.
+
+A pin is the commit the tag names today, read as a tag so a branch of the same name is never
+pinned in its place. Read the pins against the actions' releases, then `git apply fix.patch` in a
+checkout of the default branch. Resolving the tags is the one thing `--fix` adds to the audit: one
+API call for each distinct action reference, up to 60. The JSON report carries each fix on its own
+(`fixes`) and the whole diff (`fix_patch`).
 
 ### As a GitHub Action
 
@@ -219,7 +257,8 @@ The sampled workflows use about **183 job-minutes a week** (39 minutes on GitHub
   findings add up to against the job-minutes (and billed minutes) the sampled workflows use.
 - **What to fix first** gives each finding's place, saving (job-minutes, billed minutes, or
   developer wait), confidence, evidence, fix, trade-off, and the YAML where the fix changes the
-  workflow file.
+  workflow file. A **Patch** line under a finding says what `--fix` writes for it and what it
+  leaves for a hand edit.
 - **Where the time goes** gives each workflow's runs a week, job-minutes and billed minutes,
   developer wait (only for workflows somebody waits on), queue wait, and the biggest shares of job
   time. † marks a workflow timed from fewer than 3 runs; ‡ marks one nobody waits on.
@@ -250,12 +289,13 @@ that has a hostile contributor.
 
 - **It only reads.** GET requests to the GitHub API, and for the log and artifact rules a HEAD or
   GET of the file at the address GitHub redirects to, with no token (every endpoint is listed below).
-  Nothing is cloned, and nothing from the repository is run.
+  Nothing is cloned, and nothing from the repository is run. `--fix` changes no repository either:
+  it writes a diff to the file you name, and applying it is yours to do.
 - **The token goes to GitHub alone,** as the `Authorization` header of those requests, to
   `api.github.com` or the https API that `GITHUB_API_URL` names (GitHub Enterprise Server). It is
   not logged, and not written to a report or an output.
 - **It writes only what you ask for.** The CLI prints the report to stdout and writes only the files
-  you name with `--save` or `--html`. The action writes only under `$RUNNER_TEMP/ci-wizard` and to
+  you name with `--save`, `--html` or `--fix`. The action writes only under `$RUNNER_TEMP/ci-wizard` and to
   the job summary.
 - **Hostile names stay text.** Workflow, job and step names, file names and expressions come from
   whoever can push or open a pull request. Every report renders them as text (no markup, link, image,
@@ -288,9 +328,17 @@ that has a hostile contributor.
 - `/repos/{owner}/{repo}/contents/.github/workflows/{file}?ref={ref}` for a reusable workflow a job
   calls in another repository (up to 12 files, four calls deep), read for whether it runs a code
   scanner and how it scopes the job token;
+- `/repos/{owner}/{repo}/commits/refs/tags/{tag}` only with `--fix`: the commit a tag names, for
+  each distinct action reference pinned to a tag (up to 60), answered as the commit's SHA alone;
 - `/repos/{repo}` (default branch and visibility);
 - `/rules/branches/{default branch}` and `/branches/{default branch}`, for the checks a merge must
   wait for. These need only the read access every token has.
+
+A patch is built from the workflow file's own lines and three things the tool writes: the
+concurrency block, a number of minutes, and a commit SHA with the tag after it. The SHA is written
+only when the API's answer is 40 hexadecimal characters, and the tag only when it is a plain tag
+name (letters, digits and `. _ / + -`). A file whose name has anything but letters, digits and
+`. _ - /` gets no patch.
 
 YAML is parsed by the bundled yaml library, with its alias limits. A job's log and an artifact's
 directory are a step's own output, read only to confirm what the workflow file already shows twice:
@@ -311,7 +359,7 @@ else, and every fix is a workflow change the reader makes, never an action the t
   matrices and reruns (audits of ten large public repositories took 24 to 144), made up to six at a
   time: about 10 seconds for 500 runs. Each 100 runs more with `--max-runs` is one more page of the
   runs list, and the other calls can rise too when the longer window changes which workflows are the
-  busiest.
+  busiest. `--fix` adds one call for each distinct action reference pinned to a tag, up to 60.
 - **Sampled.** The window is up to 500 runs (1000 with `--max-runs`, the most GitHub serves for a
   runs list filtered by date). Weekly figures scale the window to 7 days; a busy repository's 500
   runs can cover less than a day, so its figures are noisier, and the report says when the cap cut

@@ -1,21 +1,25 @@
-import { NotFoundError, RateLimitError } from './github.mjs';
+import { GitHubError, NotFoundError, RateLimitError } from './github.mjs';
 import { allJobTimeouts, assignJobRuns, parseWorkflow } from './workflow.mjs';
 import { duplicateUploads, repeatedTests } from './trim.mjs';
 import { zipEntries } from './zip.mjs';
 import { MAX_CALL_DEPTH, callsOf, isRemoteKey, remoteParts } from './reusable.mjs';
+import { pinTargets } from './fix.mjs';
 
 // Reads what an audit needs from GitHub, read-only: up to maxPages pages of 100 workflow runs from the
 // window (5 by default; GitHub serves 10 at most for a list filtered by date), the
 // jobs (with their steps) of the newest successful runs of the busiest workflows, those
 // workflows' files, and the repository's root listing (to see which lockfiles it commits). Where
 // a sampled workflow's file raises a candidate for a rule that would remove a step (trim.mjs), the
-// newest successful run's record of it too: the matched jobs' logs, and the run's artifacts.
+// newest successful run's record of it too: the matched jobs' logs, and the run's artifacts. With
+// `pins` (the CLI's --fix), the commit each unpinned action's tag names, for the pin patch.
 
 // Each segment of a file path percent-encoded: a name with ? or # would otherwise change which
 // file, or which ref, the contents API reads.
 const encodePath = (path) => String(path).split('/').map(encodeURIComponent).join('/');
 // At most this many reusable workflows of other repositories are read for one audit.
 const MAX_REUSABLE_READS = 12;
+// At most this many distinct action references have their tag resolved for the pin patch.
+export const MAX_PIN_READS = 60;
 // For the duplicate-commit rule: successful runs of each kind (push, pull request) of a commit that
 // ran on both, timed per sampled workflow, counting those the newest successes already hold.
 const DUP_RUNS_PER_KIND = 2;
@@ -67,7 +71,7 @@ export function groupRuns(runs, names = new Map()) {
  * @param {string} repo owner/name
  * @param {{ days?: number, perWorkflow?: number, perOutcome?: number, workflows?: number, only?: string[], now?: Date, maxPages?: number, onProgress?: (msg: string) => void }} [o]
  */
-export async function collect(client, repo, { days = 7, perWorkflow = 5, perOutcome = 2, workflows = 8, only = [], now = new Date(), maxPages: askedPages = 5, maxScanFiles = 30, logs = true, artifacts = true, maxLogBytes = 8 * 1048576, maxArtifactBytes = 8 * 1048576, onProgress = () => {} } = {}) {
+export async function collect(client, repo, { days = 7, perWorkflow = 5, perOutcome = 2, workflows = 8, only = [], now = new Date(), maxPages: askedPages = 5, maxScanFiles = 30, logs = true, artifacts = true, pins: resolvePins = false, maxLogBytes = 8 * 1048576, maxArtifactBytes = 8 * 1048576, onProgress = () => {} } = {}) {
   // GitHub serves the first 1000 results of a runs list filtered by date, 10 pages of 100: a page past
   // them holds none of the window's runs, so no more are asked for. A limit that is not a finite
   // number reads one page, so the window's coverage is still computed from what was read.
@@ -410,7 +414,33 @@ export async function collect(client, repo, { days = 7, perWorkflow = 5, perOutc
   const lockfiles = LOCKFILES.filter((f) => names.has(f)).sort();
   onProgress('reading merge gates');
   const gates = await collectGates(client, repo, { runs, byWf, defaultBranch, rootNames: Array.isArray(rootListing) ? names : null, jobsRaw, settle, settled });
-  return { runs, byWf, samples, sampleRunIds, outcomeSamples, dupSamples, rerunSamples, scanFiles, reusableFiles, scanned, coveredDays, truncated, since, files, lockfiles, defaultBranch, visibility, gates, only: wanted.length ? only : [], onlyMissing };
+  // For the pin patch, only when asked (`pins`): the commit each unpinned reference's tag names
+  // today, one call per distinct owner/repo@ref, up to MAX_PIN_READS. The tag is read as a tag
+  // (refs/tags/...), so a branch of the same name is never pinned in its place; a reference that is
+  // no tag, or sits in a repository the token cannot read, is kept with the reason. These are the
+  // audit's last calls, read after everything the report itself needs: a stop at the rate-limit
+  // reserve leaves the rest unresolved, with that as the reason, and costs the audit nothing.
+  let pins = null;
+  if (resolvePins && typeof client.getSha === 'function') {
+    onProgress('resolving action tags');
+    pins = new Map();
+    const targets = pinTargets(scanFiles, { self: repo });
+    for (const t of targets.slice(MAX_PIN_READS)) pins.set(t.key, { reason: `its tag was not resolved (more than ${MAX_PIN_READS} distinct references)` });
+    await Promise.all(targets.slice(0, MAX_PIN_READS).map(async (t) => {
+      try {
+        const sha = await client.getSha(`repos/${t.owner}/${t.repo}/commits/refs/tags/${encodePath(t.ref)}`);
+        if (sha === null) pins.set(t.key, { reason: `${t.owner}/${t.repo} was not found, or the token cannot read it` });
+        else if (/^[0-9a-f]{40}$/.test(String(sha).trim())) pins.set(t.key, { sha: String(sha).trim() });
+        else pins.set(t.key, { reason: 'its tag could not be read' });
+      } catch (e) {
+        if (e instanceof RateLimitError) pins.set(t.key, { reason: 'its tag was not resolved (the API calls kept in reserve were reached)' });
+        // 422: the repository holds no tag of that name.
+        else if (e instanceof GitHubError && e.status === 422) pins.set(t.key, { reason: 'not a tag there (a branch, or a tag that is gone): pin the release it means' });
+        else pins.set(t.key, { reason: 'its tag could not be read' });
+      }
+    }));
+  }
+  return { runs, byWf, samples, sampleRunIds, outcomeSamples, dupSamples, rerunSamples, scanFiles, reusableFiles, pins, scanned, coveredDays, truncated, since, files, lockfiles, defaultBranch, visibility, gates, only: wanted.length ? only : [], onlyMissing };
 }
 
 const PR_EVENTS = new Set(['pull_request', 'pull_request_target', 'merge_group']);

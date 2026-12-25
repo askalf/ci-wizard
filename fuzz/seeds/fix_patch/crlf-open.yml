@@ -1,0 +1,7 @@
+on: pull_request
+jobs:
+  t:
+    runs-on: x
+    steps:
+      - uses: actions/checkout@v4
+      - run: make

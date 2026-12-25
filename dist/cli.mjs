@@ -53,7 +53,7 @@ var require_identity = __commonJS({
     var isMap2 = (node) => !!node && typeof node === "object" && node[NODE_TYPE] === MAP;
     var isPair = (node) => !!node && typeof node === "object" && node[NODE_TYPE] === PAIR;
     var isScalar2 = (node) => !!node && typeof node === "object" && node[NODE_TYPE] === SCALAR;
-    var isSeq = (node) => !!node && typeof node === "object" && node[NODE_TYPE] === SEQ;
+    var isSeq2 = (node) => !!node && typeof node === "object" && node[NODE_TYPE] === SEQ;
     function isCollection(node) {
       if (node && typeof node === "object")
         switch (node[NODE_TYPE]) {
@@ -90,7 +90,7 @@ var require_identity = __commonJS({
     exports.isNode = isNode;
     exports.isPair = isPair;
     exports.isScalar = isScalar2;
-    exports.isSeq = isSeq;
+    exports.isSeq = isSeq2;
   }
 });
 
@@ -7267,7 +7267,7 @@ var require_public_api = __commonJS({
       }
       return doc;
     }
-    function parse3(src, reviver, options) {
+    function parse2(src, reviver, options) {
       let _reviver = void 0;
       if (typeof reviver === "function") {
         _reviver = reviver;
@@ -7308,7 +7308,7 @@ var require_public_api = __commonJS({
         return value.toString(options);
       return new Document.Document(value, _replacer, options).toString(options);
     }
-    exports.parse = parse3;
+    exports.parse = parse2;
     exports.parseAllDocuments = parseAllDocuments2;
     exports.parseDocument = parseDocument2;
     exports.stringify = stringify;
@@ -7460,9 +7460,9 @@ function createClient({ token, fetchImpl = globalThis.fetch, baseUrl = "https://
     }
   };
   let limit = null;
-  async function request(path, { raw = false, redirect = false } = {}) {
+  async function request(path, { raw = false, redirect = false, accept = null } = {}) {
     const headers = {
-      Accept: raw ? "application/vnd.github.raw" : "application/vnd.github+json",
+      Accept: accept || (raw ? "application/vnd.github.raw" : "application/vnd.github+json"),
       "X-GitHub-Api-Version": "2022-11-28",
       "User-Agent": "ci-wizard"
     };
@@ -7569,6 +7569,9 @@ function createClient({ token, fetchImpl = globalThis.fetch, baseUrl = "https://
   return {
     get: (path) => limited(path),
     getRaw: (path) => limited(path, { raw: true }),
+    // A commit endpoint answered as the commit's SHA alone (the sha media type): the commit a tag
+    // names is read without the commit itself, whose answer lists every file it changed.
+    getSha: (path) => limited(path, { raw: true, accept: "application/vnd.github.sha" }),
     sizeOf,
     fileOf,
     get calls() {
@@ -8910,426 +8913,143 @@ function calledText(key, { files = /* @__PURE__ */ new Map(), remote = /* @__PUR
 }
 var baseOf = (key) => isRemoteKey(key) ? remoteParts(key) : null;
 
-// src/collect.mjs
-var encodePath = (path) => String(path).split("/").map(encodeURIComponent).join("/");
-var MAX_REUSABLE_READS = 12;
-var DUP_RUNS_PER_KIND = 2;
-var RERUNS_PER_WORKFLOW = 3;
-var PULL_REQUEST_EVENTS = /* @__PURE__ */ new Set(["pull_request", "pull_request_target"]);
-var kindOf = (r) => r.event === "push" ? "push" : PULL_REQUEST_EVENTS.has(r.event) ? "pull_request" : null;
-var LOCKFILES = ["package-lock.json", "pnpm-lock.yaml", "yarn.lock", "bun.lockb", "bun.lock", "poetry.lock", "uv.lock", "Pipfile.lock", "go.sum", "Cargo.lock", "Gemfile.lock"];
-function groupRuns(runs, names = /* @__PURE__ */ new Map()) {
-  const groups = /* @__PURE__ */ new Map();
-  for (const r of runs) {
-    const key = r.workflow_id != null ? `id:${r.workflow_id}` : r.path ? `path:${String(r.path).split("@")[0]}` : `name:${r.name}`;
-    if (!groups.has(key)) groups.set(key, []);
-    groups.get(key).push(r);
-  }
-  const labelled = [...groups.values()].map((rs) => {
-    const counts = /* @__PURE__ */ new Map();
-    for (const r of rs) counts.set(r.name, (counts.get(r.name) || 0) + 1);
-    const best = Math.max(...counts.values());
-    const known = rs[0].workflow_id != null ? names.get(rs[0].workflow_id) : void 0;
-    const name = typeof known === "string" && known ? known : String(rs.find((r) => counts.get(r.name) === best).name);
-    return { name, path: String(rs[0].path || "").split("@")[0], rs };
-  });
-  const taken = /* @__PURE__ */ new Map();
-  for (const g of labelled) taken.set(g.name, (taken.get(g.name) || 0) + 1);
-  const out = /* @__PURE__ */ new Map();
-  for (const g of labelled) out.set(taken.get(g.name) > 1 && g.path ? `${g.name} (${g.path})` : g.name, g.rs);
-  return out;
-}
-async function collect(client, repo, { days = 7, perWorkflow = 5, perOutcome = 2, workflows = 8, only = [], now = /* @__PURE__ */ new Date(), maxPages: askedPages = 5, maxScanFiles = 30, logs = true, artifacts = true, maxLogBytes = 8 * 1048576, maxArtifactBytes = 8 * 1048576, onProgress = () => {
-} } = {}) {
-  const asked = Math.floor(Number(askedPages));
-  const maxPages = Number.isFinite(asked) ? Math.max(1, Math.min(10, asked)) : 1;
-  const since = new Date(now.getTime() - days * 864e5).toISOString().replace(/\.\d{3}Z$/, "Z");
-  const runs = [];
-  let truncated = false;
-  onProgress("reading workflow runs");
-  const runsPage = (page) => client.get(`repos/${repo}/actions/runs?per_page=100&page=${page}&created=${encodeURIComponent(">=" + since)}`);
-  const first = await runsPage(1);
-  if (!first) throw new NotFoundError(repo);
-  runs.push(...first.workflow_runs || []);
-  if (!runs.length) return null;
-  const total = Number.isFinite(first.total_count) ? first.total_count : null;
-  const settle = (p) => p.then((value) => ({ value }), (error) => ({ error }));
-  const settled = async (p) => {
-    const r = await p;
-    if (r.error) throw r.error;
-    return r.value;
-  };
-  const early = {
-    listing: settle(client.get(`repos/${repo}/contents/.github/workflows`)),
-    meta: settle(client.get(`repos/${repo}`)),
-    root: settle(client.get(`repos/${repo}/contents`)),
-    workflows: settle(client.get(`repos/${repo}/actions/workflows?per_page=100&page=1`))
-  };
-  if ((first.workflow_runs || []).length === 100 && maxPages > 1) {
-    if (total !== null) {
-      const pages = Math.min(maxPages, Math.ceil(total / 100));
-      const rest = await Promise.all(Array.from({ length: pages - 1 }, (_, i) => runsPage(i + 2)));
-      for (const d of rest) if (d) runs.push(...d.workflow_runs || []);
-      truncated = total > maxPages * 100;
-    } else {
-      for (let page = 2; page <= maxPages; page++) {
-        const d = await runsPage(page);
-        if (!d) break;
-        const batch = d.workflow_runs || [];
-        runs.push(...batch);
-        if (batch.length < 100) break;
-        if (page === maxPages) truncated = true;
-      }
-    }
-  } else if ((first.workflow_runs || []).length === 100 && maxPages === 1) {
-    truncated = total === null || total > 100;
-  }
-  const seenRuns = /* @__PURE__ */ new Set();
-  for (let i = runs.length - 1; i >= 0; i--) {
-    const id = runs[i] && runs[i].id;
-    if (id == null) continue;
-    if (seenRuns.has(id)) runs.splice(i, 1);
-    else seenRuns.add(id);
-  }
-  if (!runs.length) return null;
-  const oldest = Math.min(...runs.map((r) => Date.parse(r.created_at)));
-  const coveredDays = truncated ? Math.max(0.25, (now.getTime() - oldest) / 864e5) : days;
-  const workflowNames = /* @__PURE__ */ new Map();
-  const wantedIds = new Set(runs.map((r) => r.workflow_id).filter((id) => id != null));
-  try {
-    for (let page = 1, seen = 0; ; page++) {
-      const listed2 = page === 1 ? await settled(early.workflows) : await client.get(`repos/${repo}/actions/workflows?per_page=100&page=${page}`);
-      const batch = listed2 && Array.isArray(listed2.workflows) ? listed2.workflows : [];
-      seen += batch.length;
-      for (const w of batch) if (w && w.id != null && typeof w.name === "string") workflowNames.set(w.id, w.name);
-      const total2 = listed2 && Number.isFinite(listed2.total_count) ? listed2.total_count : Infinity;
-      if (batch.length < 100 || seen >= total2 || [...wantedIds].every((id) => workflowNames.has(id))) break;
-    }
-  } catch (e) {
-    if (e instanceof RateLimitError) throw e;
-  }
-  const byWf = groupRuns(runs, workflowNames);
-  const wanted = only.map((n) => String(n).trim().toLowerCase()).filter(Boolean);
-  const ranked = [...byWf.entries()].sort((a, b) => b[1].length - a[1].length);
-  const namesOf = (label, rs) => /* @__PURE__ */ new Set([String(label).toLowerCase(), ...rs.map((r) => String(r.name).toLowerCase())]);
-  const matches = (label, rs, n) => namesOf(label, rs).has(String(n).trim().toLowerCase());
-  const top = wanted.length ? ranked.filter(([label, rs]) => wanted.some((n) => matches(label, rs, n))) : ranked.slice(0, workflows);
-  const onlyMissing = wanted.length ? only.filter((n) => String(n).trim() && !ranked.some(([label, rs]) => matches(label, rs, n))) : [];
-  const samples = /* @__PURE__ */ new Map();
-  const sampleRunIds = /* @__PURE__ */ new Map();
-  const outcomeSamples = /* @__PURE__ */ new Map();
-  const rawJobs = /* @__PURE__ */ new Map();
-  const pagedJobs = async (r, query = "") => {
-    const url = (page) => `repos/${repo}/actions/runs/${r.id}/jobs?${query}per_page=100&page=${page}`;
-    const first2 = await client.get(url(1));
-    if (!first2) return null;
-    const jobs = [...first2.jobs || []];
-    const total2 = Number.isFinite(first2.total_count) ? first2.total_count : jobs.length;
-    const pages = Math.min(10, Math.ceil(total2 / 100));
-    if (pages > 1) {
-      const rest = await Promise.all(Array.from({ length: pages - 1 }, (_, i) => client.get(url(i + 2))));
-      for (const d of rest) if (d) jobs.push(...d.jobs || []);
-    }
-    return { ...first2, jobs, complete: jobs.length >= total2 };
-  };
-  const jobsRaw = (r) => {
-    if (!rawJobs.has(r.id)) rawJobs.set(r.id, pagedJobs(r));
-    return rawJobs.get(r.id);
-  };
-  const attemptsOf = async (r) => {
-    try {
-      const j = await pagedJobs(r, "filter=all&");
-      return j && j.complete ? j.jobs : null;
-    } catch (e) {
-      if (e instanceof RateLimitError) throw e;
-      return null;
-    }
-  };
-  const jobsOf3 = async (r) => {
-    const j = await jobsRaw(r);
-    return j ? (j.jobs || []).filter((x) => x.started_at && x.completed_at && x.conclusion !== "skipped") : null;
-  };
-  const samplePaths = [...new Set(top.map(([, rs]) => String(rs[0].path || "").split("@")[0]).filter((p) => p.startsWith(".github/workflows/")))];
-  const sampleTextsP = Promise.all(samplePaths.map((path) => settle(client.getRaw(`repos/${repo}/contents/${encodePath(path)}`))));
-  const timed = await Promise.all(top.map(async ([wf, rs], n) => {
-    onProgress(`timing ${wf} (${n + 1}/${top.length})`);
-    const ok = rs.filter((r) => r.status === "completed" && r.conclusion === "success").slice(0, perWorkflow);
-    const outcomes = ["failure", "cancelled", "timed_out"].map((outcome) => [outcome, rs.filter((r) => r.status === "completed" && r.conclusion === outcome).slice(0, perOutcome)]);
-    const kindsOfCommit = /* @__PURE__ */ new Map();
-    for (const r of rs) {
-      const kind = kindOf(r);
-      if (!kind) continue;
-      if (!kindsOfCommit.has(r.head_sha)) kindsOfCommit.set(r.head_sha, /* @__PURE__ */ new Set());
-      kindsOfCommit.get(r.head_sha).add(kind);
-    }
-    const ofDupCommit = (r) => kindOf(r) && (kindsOfCommit.get(r.head_sha) || /* @__PURE__ */ new Set()).size === 2;
-    const okIds = new Set(ok.map((r) => r.id));
-    const dupPicked = ["push", "pull_request"].flatMap((kind) => {
-      const held = ok.filter((r) => ofDupCommit(r) && kindOf(r) === kind).length;
-      return rs.filter((r) => !okIds.has(r.id) && r.status === "completed" && r.conclusion === "success" && kindOf(r) === kind && ofDupCommit(r)).slice(0, Math.max(0, DUP_RUNS_PER_KIND - held));
-    });
-    const rerunPicked = rs.filter((r) => r.status === "completed" && (r.run_attempt || 1) > 1).slice(0, RERUNS_PER_WORKFLOW);
-    const [okJobs, dupJobs, rerunJobs, ...outcomeJobs] = await Promise.all([
-      Promise.all(ok.map(jobsOf3)),
-      Promise.all(dupPicked.map(jobsOf3)),
-      Promise.all(rerunPicked.map(attemptsOf)),
-      ...outcomes.map(([, picked]) => Promise.all(picked.map(jobsOf3)))
-    ]);
-    const byOutcome = {};
-    outcomes.forEach(([outcome], i) => {
-      const got = outcomeJobs[i].filter(Boolean);
-      if (got.length) byOutcome[outcome] = got;
-    });
-    const okRuns = ok.map((r, i) => [r.id, okJobs[i]]).filter(([, jobs]) => jobs);
-    const dupRuns = dupPicked.map((r, i) => ({ id: r.id, jobs: dupJobs[i] })).filter((d) => d.jobs);
-    return [wf, okRuns.map(([, jobs]) => jobs), byOutcome, okRuns.map(([id]) => id), dupRuns, rerunJobs.filter(Boolean)];
-  }));
-  const dupSamples = /* @__PURE__ */ new Map();
-  const rerunSamples = /* @__PURE__ */ new Map();
-  for (const [wf, jobsPerRun, byOutcome, runIds, dupRuns, rerunJobs] of timed) {
-    samples.set(wf, jobsPerRun);
-    sampleRunIds.set(wf, runIds);
-    outcomeSamples.set(wf, byOutcome);
-    dupSamples.set(wf, dupRuns);
-    rerunSamples.set(wf, rerunJobs);
-  }
-  if (logs && typeof client.sizeOf === "function") {
-    onProgress("reading log sizes");
-    const newest = [...samples.values()].flatMap((jobsPerRun) => jobsPerRun[0] || []).filter((j) => j && j.id != null);
-    const sizes = await Promise.all(newest.map((j) => settle(client.sizeOf(`repos/${repo}/actions/jobs/${j.id}/logs`))));
-    newest.forEach((j, i) => {
-      const s = sizes[i];
-      if (s && Number.isFinite(s.value)) j.log_bytes = s.value;
-    });
-  }
-  onProgress("reading workflow files");
-  const files = /* @__PURE__ */ new Map();
-  const fileReads = /* @__PURE__ */ new Map();
-  const sampleTexts = await Promise.all((await sampleTextsP).map((r) => settled(Promise.resolve(r))));
-  samplePaths.forEach((path, i) => {
-    const text = sampleTexts[i];
-    fileReads.set(path, typeof text === "string" ? text : null);
-    files.set(path, text || "");
-  });
-  if ((logs || artifacts) && typeof client.fileOf === "function") {
-    const rethrow = (r) => {
-      if (r.error instanceof RateLimitError) throw r.error;
-      return r.value;
-    };
-    for (const [wf, rs] of top) {
-      const text = files.get(String(rs[0].path || "").split("@")[0]);
-      const newest = (samples.get(wf) || [])[0] || [];
-      if (!text || !newest.length) continue;
-      const doc = parseWorkflow(text);
-      if (logs) {
-        const assigned = assignJobRuns(allJobTimeouts(doc).map((t) => ({ id: t.id, name: t.name, reusable: Boolean(t.reusable) })), [...new Set(newest.map((j) => String(j.name || "")))]);
-        const wanted2 = /* @__PURE__ */ new Set();
-        for (const r of repeatedTests(doc)) {
-          for (const id of r.jobs) {
-            const names2 = assigned.get(id) || [];
-            if (names2.length !== 1) continue;
-            const js = newest.filter((j) => String(j.name || "") === names2[0] && j.id != null);
-            if (js.length === 1) wanted2.add(js[0]);
-          }
-        }
-        if (wanted2.size) {
-          onProgress(`reading step logs of ${wf}`);
-          const jobs = [...wanted2];
-          const texts = await Promise.all(jobs.map((j) => settle(client.fileOf(`repos/${repo}/actions/jobs/${j.id}/logs`, { max: maxLogBytes }))));
-          jobs.forEach((j, i) => {
-            const t = rethrow(texts[i]);
-            if (typeof t === "string") j.log_text = t;
-          });
-        }
-      }
-      if (artifacts) {
-        const names2 = new Set(duplicateUploads(doc).map((u) => u.name).filter((n) => n !== null));
-        const runId = (newest.find((j) => j.run_id != null) || {}).run_id;
-        if (names2.size && runId != null) {
-          onProgress(`reading artifacts of ${wf}`);
-          const listing2 = rethrow(await settle(client.get(`repos/${repo}/actions/runs/${runId}/artifacts?per_page=100`)));
-          const complete = listing2 && Array.isArray(listing2.artifacts) && !(Number.isFinite(listing2.total_count) && listing2.total_count > listing2.artifacts.length);
-          const listed2 = complete ? listing2.artifacts : null;
-          if (listed2) {
-            const picked = listed2.filter((a) => a && a.id != null && !a.expired && names2.has(String(a.name)));
-            const zips = await Promise.all(picked.map((a) => settle(client.fileOf(`repos/${repo}/actions/artifacts/${a.id}/zip`, { bytes: true, max: maxArtifactBytes }))));
-            const record = picked.map((a, i) => {
-              const zip = rethrow(zips[i]);
-              return { name: String(a.name), bytes: Number(a.size_in_bytes) || 0, entries: Buffer.isBuffer(zip) ? zipEntries(zip) : null };
-            });
-            for (const j of newest) j.run_artifacts = record;
-          }
-        }
-      }
-    }
-  }
-  onProgress("scanning workflow files");
-  const [listing, meta, rootListing] = await Promise.all([settled(early.listing), settled(early.meta), settled(early.root)]);
-  const workflowPaths = (Array.isArray(listing) ? listing : []).filter((x) => x && x.type === "file" && /\.ya?ml$/i.test(String(x.name || ""))).map((x) => `.github/workflows/${x.name}`).sort();
-  const listed = Array.isArray(listing);
-  const scanFiles = /* @__PURE__ */ new Map();
-  const unreadable = [];
-  const candidates = listed ? workflowPaths : [...files.keys()];
-  const toScan = candidates.slice(0, maxScanFiles);
-  const scanTexts = await Promise.all(toScan.map((path) => {
-    const known = fileReads.get(path);
-    return known !== void 0 ? known : client.getRaw(`repos/${repo}/contents/${encodePath(path)}`);
-  }));
-  toScan.forEach((path, i) => {
-    if (typeof scanTexts[i] === "string") scanFiles.set(path, scanTexts[i]);
-    else unreadable.push(path);
-  });
-  const scanned = { read: scanFiles.size, of: listed ? workflowPaths.length : null, unreadable };
-  const reusableFiles = /* @__PURE__ */ new Map();
-  let calls = [...scanFiles.values()].flatMap((text) => callsOf(text)).map((c) => c.key).filter(isRemoteKey);
-  for (let depth = 0; depth < MAX_CALL_DEPTH && calls.length; depth++) {
-    const batch = [...new Set(calls)].filter((k) => !reusableFiles.has(k)).slice(0, Math.max(0, MAX_REUSABLE_READS - reusableFiles.size));
-    if (!batch.length) break;
-    const texts = await Promise.all(batch.map(async (k) => {
-      const p = remoteParts(k);
-      try {
-        return await client.getRaw(`repos/${p.owner}/${p.repo}/contents/${encodePath(p.path)}?ref=${encodeURIComponent(p.ref)}`);
-      } catch (e) {
-        if (e instanceof RateLimitError) throw e;
-        return null;
-      }
-    }));
-    calls = [];
-    batch.forEach((k, i) => {
-      const text = typeof texts[i] === "string" ? texts[i] : null;
-      reusableFiles.set(k, text);
-      if (text) calls.push(...callsOf(text, remoteParts(k)).map((c) => c.key).filter(isRemoteKey));
-    });
-  }
-  const defaultBranch = meta && typeof meta.default_branch === "string" ? meta.default_branch : null;
-  const visibility = meta && typeof meta.visibility === "string" ? meta.visibility : meta && typeof meta.private === "boolean" ? meta.private ? "private" : "public" : null;
-  const root = rootListing || [];
-  const names = new Set((Array.isArray(root) ? root : []).map((x) => x && x.name));
-  const lockfiles = LOCKFILES.filter((f) => names.has(f)).sort();
-  onProgress("reading merge gates");
-  const gates = await collectGates(client, repo, { runs, byWf, defaultBranch, rootNames: Array.isArray(rootListing) ? names : null, jobsRaw, settle, settled });
-  return { runs, byWf, samples, sampleRunIds, outcomeSamples, dupSamples, rerunSamples, scanFiles, reusableFiles, scanned, coveredDays, truncated, since, files, lockfiles, defaultBranch, visibility, gates, only: wanted.length ? only : [], onlyMissing };
-}
-var PR_EVENTS = /* @__PURE__ */ new Set(["pull_request", "pull_request_target", "merge_group"]);
-var RENOVATE_FILES = ["renovate.json", "renovate.json5", ".renovaterc", ".renovaterc.json", ".renovaterc.json5"];
-async function collectGates(client, repo, { runs, byWf, defaultBranch, rootNames, jobsRaw, settle, settled }) {
-  const soft = async (p) => {
-    try {
-      return { ok: true, value: await settled(settle(p)) };
-    } catch (e) {
-      if (e instanceof RateLimitError) throw e;
-      return { ok: false, value: null };
-    }
-  };
-  const branch = defaultBranch ? encodeURIComponent(defaultBranch) : null;
-  const prRuns = [];
-  let unfinishedOnly = false;
-  for (const rs of byWf.values()) {
-    const ok = rs.find((r) => PR_EVENTS.has(r.event) && r.status === "completed" && r.conclusion === "success");
-    const any = ok || rs.find((r) => PR_EVENTS.has(r.event) && r.status === "completed") || rs.find((r) => PR_EVENTS.has(r.event));
-    if (!any) continue;
-    prRuns.push(any);
-    if (!ok) unfinishedOnly = true;
-  }
-  const [rules, branchInfo, githubDir, ...prJobLists] = await Promise.all([
-    branch ? soft(client.get(`repos/${repo}/rules/branches/${branch}?per_page=100`)) : { ok: false, value: null },
-    branch ? soft(client.get(`repos/${repo}/branches/${branch}`)) : { ok: false, value: null },
-    soft(client.get(`repos/${repo}/contents/.github`)),
-    ...prRuns.map((r) => soft(jobsRaw(r)))
-  ]);
-  let required = null;
-  const rulesRead = rules.ok && Array.isArray(rules.value);
-  const protection = branchInfo.ok && branchInfo.value ? branchInfo.value.protection : void 0;
-  const classicRead = protection !== void 0 && protection !== null;
-  if (rulesRead || classicRead) {
-    const seen = /* @__PURE__ */ new Map();
-    const add = (context, integrationId) => {
-      if (typeof context !== "string" || !context) return;
-      const key = `${context}\0${integrationId ?? ""}`;
-      if (!seen.has(key)) seen.set(key, { context, integrationId: integrationId ?? null });
-    };
-    if (rulesRead) {
-      for (const rule of rules.value) {
-        if (rule && rule.type === "required_status_checks") {
-          for (const c of rule.parameters && rule.parameters.required_status_checks || []) add(c && c.context, c && c.integration_id);
-        }
-      }
-    }
-    if (classicRead && protection.enabled !== false) {
-      const rsc = protection.required_status_checks || {};
-      if (rsc.enforcement_level !== "off") {
-        for (const c of rsc.contexts || []) add(c, null);
-        for (const c of rsc.checks || []) add(c && c.context, c && c.app_id);
-      }
-    }
-    required = [...seen.values()];
-  }
-  const requiredComplete = rulesRead && classicRead;
-  const prChecks = /* @__PURE__ */ new Set();
-  let prJobsRead = 0;
-  let prJobsComplete = prRuns.length > 0 && !unfinishedOnly;
-  prJobLists.forEach((r) => {
-    if (r.ok && r.value && Array.isArray(r.value.jobs)) {
-      prJobsRead += 1;
-      if (r.value.complete === false) prJobsComplete = false;
-      for (const j of r.value.jobs) if (j && typeof j.name === "string") prChecks.add(j.name);
-    } else {
-      prJobsComplete = false;
-    }
-  });
-  const codeScanningRuns = runs.some((r) => String(r.path || "").startsWith("dynamic/github-code-scanning"));
-  const dependabotRuns = runs.some((r) => String(r.path || "").startsWith("dynamic/dependabot"));
-  const ghNames = githubDir.ok && Array.isArray(githubDir.value) ? new Set(githubDir.value.map((x) => x && x.name)) : null;
-  const dependabotFile = ghNames ? ghNames.has("dependabot.yml") || ghNames.has("dependabot.yaml") : null;
-  const renovateFile = ghNames && rootNames ? RENOVATE_FILES.some((f) => rootNames.has(f) || ghNames.has(f)) : null;
-  return {
-    branch: defaultBranch,
-    required,
-    required_complete: requiredComplete,
-    pr_runs_seen: prRuns.length,
-    pr_runs_read: prJobsRead,
-    pr_jobs_complete: prJobsComplete,
-    pr_checks: [...prChecks].sort(),
-    code_scanning_runs: codeScanningRuns,
-    dependency_updates: dependabotRuns || dependabotFile || renovateFile ? true : dependabotFile === null || renovateFile === null ? null : false
-  };
-}
+// src/fix.mjs
+var import_yaml2 = __toESM(require_dist(), 1);
+import { isDeepStrictEqual } from "node:util";
 
-// src/util.mjs
-function secs(a, b) {
-  return Math.max(0, (Date.parse(b) - Date.parse(a)) / 1e3);
+// src/advice.mjs
+var LOCK_OF = {
+  npm: "package-lock.json",
+  pnpm: "pnpm-lock.yaml",
+  yarn: "yarn.lock",
+  bun: "bun.lock",
+  uv: "uv.lock",
+  poetry: "poetry.lock",
+  pipenv: "Pipfile.lock",
+  pip: "requirements.txt",
+  go: "go.sum",
+  bundler: "Gemfile.lock",
+  cargo: "Cargo.lock"
+};
+function managerOf(installers = [], lockfiles = []) {
+  if (installers.length) return installers[0];
+  const byLock = Object.entries(LOCK_OF).find(([, lock]) => lockfiles.includes(lock) || lock === "bun.lock" && lockfiles.includes("bun.lockb"));
+  return byLock ? byLock[0] : "npm";
 }
-function mean(v) {
-  return v.length ? v.reduce((a, b) => a + b, 0) / v.length : 0;
-}
-function median(v) {
-  if (!v.length) return 0;
-  const s = [...v].sort((x, y) => x - y);
-  const m = s.length >> 1;
-  return s.length % 2 ? s[m] : (s[m - 1] + s[m]) / 2;
-}
-function pct(v, q) {
-  if (!v.length) return 0;
-  const s = [...v].sort((x, y) => x - y);
-  return s[Math.min(s.length - 1, Math.floor(q * s.length))];
-}
-function round(x, digits = 0) {
-  const f = 10 ** digits;
-  return Math.round(x * f) / f;
-}
-function fmtS(x) {
-  return x < 120 ? `${Math.round(x)} s` : `${(x / 60).toFixed(1)} min`;
-}
-function sum(v) {
-  return v.reduce((a, b) => a + b, 0);
-}
-function countBy(items, key) {
-  const out = {};
-  for (const it of items) {
-    const k = key(it);
-    out[k] = (out[k] || 0) + 1;
+function cacheExample(manager, lockfiles = []) {
+  const committed = (name) => lockfiles.includes(name);
+  switch (manager) {
+    case "npm":
+      if (committed("package-lock.json")) return "# on the existing actions/setup-node step\nwith:\n  cache: npm";
+      return [
+        "# no lockfile is committed, so key the cache on package.json",
+        "- uses: actions/cache",
+        "  with:",
+        "    path: ~/.npm",
+        "    key: ${{ runner.os }}-npm-${{ hashFiles('**/package.json') }}",
+        "    restore-keys: ${{ runner.os }}-npm-"
+      ].join("\n");
+    case "pnpm":
+      return "# on the existing actions/setup-node step (after pnpm/action-setup)\nwith:\n  cache: pnpm";
+    case "yarn":
+      return "# on the existing actions/setup-node step\nwith:\n  cache: yarn";
+    case "uv":
+      return "# on the existing astral-sh/setup-uv step\nwith:\n  enable-cache: true";
+    case "poetry":
+      return "# on the existing actions/setup-python step (after installing poetry)\nwith:\n  cache: poetry";
+    case "pipenv":
+      return "# on the existing actions/setup-python step\nwith:\n  cache: pipenv";
+    case "pip":
+      return "# on the existing actions/setup-python step\nwith:\n  cache: pip";
+    case "go":
+      return "# on the existing actions/setup-go step (v4 and later cache unless told not to)\nwith:\n  cache: true\n  cache-dependency-path: go.sum";
+    case "bundler":
+      return "# on the existing ruby/setup-ruby step\nwith:\n  bundler-cache: true";
+    case "cargo":
+      return [
+        "- uses: actions/cache",
+        "  with:",
+        "    path: |",
+        "      ~/.cargo/registry",
+        "      ~/.cargo/git",
+        "      target",
+        "    key: ${{ runner.os }}-cargo-${{ hashFiles('**/Cargo.lock') }}"
+      ].join("\n");
+    case "bun":
+      return [
+        "- uses: actions/cache",
+        "  with:",
+        "    path: ~/.bun/install/cache",
+        `    key: \${{ runner.os }}-bun-\${{ hashFiles('**/${committed("bun.lockb") ? "bun.lockb" : "bun.lock"}') }}`
+      ].join("\n");
+    default:
+      return "";
   }
-  return out;
+}
+var CANCEL_GROUP = "${{ github.workflow }}-${{ github.event_name }}-${{ github.event.pull_request.number || github.run_id }}";
+var CANCEL_OUTDATED = [
+  "concurrency:",
+  `  group: ${CANCEL_GROUP}`,
+  "  cancel-in-progress: true"
+].join("\n");
+function triggerExample(pushBranches = [], defaultBranch = null) {
+  const named = pushBranches.find((b) => b === "main" || b === "master");
+  const branch = defaultBranch || named;
+  if (branch) return `on:
+  push:
+    branches: [${JSON.stringify(branch)}]
+  pull_request:`;
+  return "on:\n  push:\n    branches: [DEFAULT-BRANCH]   # replace with the repository's default branch\n  pull_request:";
+}
+var ONE_RUN_PER_COMMIT = [
+  "concurrency:",
+  "  group: ${{ github.workflow }}-${{ github.event.pull_request.head.sha || github.sha }}",
+  "  cancel-in-progress: true"
+].join("\n");
+function checkoutAdvice(checkout = {}) {
+  const causes = [];
+  const lines = [];
+  if (checkout.fullHistory) {
+    causes.push("`fetch-depth: 0` fetches the whole history");
+    lines.push("  fetch-depth: 1   # or the few commits the job reads");
+  } else if (checkout.depth > 1) {
+    causes.push(`\`fetch-depth: ${checkout.depth}\` fetches ${checkout.depth} commits`);
+    lines.push(`  fetch-depth: 1   # or the fewest of the ${checkout.depth} commits the job reads`);
+  }
+  if (checkout.lfs) {
+    causes.push("`lfs: true` downloads every LFS object");
+    lines.push("  lfs: false       # in the jobs that do not read the LFS files");
+  }
+  if (checkout.submodules) {
+    causes.push("`submodules` clones each submodule");
+    lines.push("  submodules: false");
+  }
+  if (checkout.tags) {
+    causes.push("`fetch-tags: true` fetches every tag");
+    lines.push("  fetch-tags: false");
+  }
+  if (causes.length) return { causes, example: `# on the existing actions/checkout step
+with:
+${lines.join("\n")}` };
+  return {
+    causes,
+    // actions/checkout's sparse-checkout runs in cone mode by default, which takes directories only
+    // (git rejects a file path there) and always includes the files at the repository root.
+    example: "# on the existing actions/checkout step: fetch only the directories the job reads\n# (cone mode, the default: list directories; files at the root are always included)\nwith:\n  sparse-checkout: |\n    src\n    test"
+  };
+}
+var FORK_TO_HOSTED = "github.event.pull_request && github.event.pull_request.head.repo.full_name != github.repository && 'ubuntu-latest'";
+function forkGuardExample(runsOn) {
+  if (typeof runsOn === "string") {
+    const whole = /^\s*\$\{\{([\s\S]*)\}\}\s*$/.exec(runsOn);
+    if (whole) return `runs-on: \${{ ${FORK_TO_HOSTED} || (${whole[1].trim()}) }}`;
+    if (runsOn.includes("${{")) return "";
+    return `runs-on: \${{ ${FORK_TO_HOSTED} || '${runsOn.replace(/'/g, "''")}' }}`;
+  }
+  if (Array.isArray(runsOn) && runsOn.every((l) => typeof l === "string" && !l.includes("${{"))) {
+    return `runs-on: \${{ ${FORK_TO_HOSTED} || fromJSON('${JSON.stringify(runsOn).replace(/'/g, "''")}') }}`;
+  }
+  return "";
 }
 
 // src/scans.mjs
@@ -9654,10 +9374,782 @@ function scanFindings(files, { repo = null, reusable = /* @__PURE__ */ new Map()
   return F;
 }
 
+// src/fix.mjs
+var PR_TRIGGERS = ["pull_request", "pull_request_target"];
+var CONTEXT = 3;
+var PLAIN_PATH = /^[A-Za-z0-9_.-]+(?:\/[A-Za-z0-9_.-]+)*$/;
+var PLAIN_TAG = /^[A-Za-z0-9_][A-Za-z0-9_.+/-]*$/;
+var NAME = /^[A-Za-z0-9_.-]+$/;
+function cancelBlock(unit) {
+  const pad = " ".repeat(unit);
+  return ["concurrency:", `${pad}group: ${CANCEL_GROUP}`, `${pad}cancel-in-progress: true`];
+}
+var lineStart = (text, offset) => text.lastIndexOf("\n", offset - 1) + 1;
+function lineOf(text, offset) {
+  let n = 0;
+  for (let i = text.indexOf("\n"); i !== -1 && i < offset; i = text.indexOf("\n", i + 1)) n += 1;
+  return n;
+}
+function linesOf(text) {
+  const finalNewline = text.endsWith("\n");
+  const lines = text.split("\n");
+  if (finalNewline) lines.pop();
+  return { lines, finalNewline };
+}
+function ordered(edits, count) {
+  const sorted = edits.map((e, i) => ({ ...e, i })).sort((a, b) => a.at - b.at || a.remove - b.remove || a.i - b.i);
+  let end = 0;
+  for (const e of sorted) {
+    if (!Number.isInteger(e.at) || !Number.isInteger(e.remove) || e.remove < 0 || e.at < end || e.at >= count || e.at + e.remove > count) throw new Error("edits overlap or reach past the file");
+    end = e.at + e.remove;
+  }
+  return sorted;
+}
+function applyEdits(text, edits) {
+  const { lines, finalNewline } = linesOf(text);
+  const out = [];
+  let i = 0;
+  for (const e of ordered(edits, lines.length)) {
+    while (i < e.at) out.push(lines[i++]);
+    out.push(...e.add);
+    i += e.remove;
+  }
+  while (i < lines.length) out.push(lines[i++]);
+  return out.join("\n") + (finalNewline ? "\n" : "");
+}
+function editsPatch(path, text, edits) {
+  const { lines, finalNewline } = linesOf(text);
+  const sorted = ordered(edits, lines.length);
+  const hunks = [];
+  for (const e of sorted) {
+    const last = hunks[hunks.length - 1];
+    if (last && e.at - last.end <= 2 * CONTEXT) {
+      last.edits.push(e);
+      last.end = e.at + e.remove;
+    } else hunks.push({ edits: [e], end: e.at + e.remove });
+  }
+  const out = [`diff --git a/${path} b/${path}`, `--- a/${path}`, `+++ b/${path}`];
+  const open = (i) => !finalNewline && i === lines.length - 1;
+  const mark = "\\ No newline at end of file";
+  let delta = 0;
+  for (const h of hunks) {
+    const from = Math.max(0, h.edits[0].at - CONTEXT);
+    const to = Math.min(lines.length, h.end + CONTEXT);
+    const body = [];
+    let added = 0;
+    let removed = 0;
+    let i = from;
+    const keep = () => {
+      body.push(` ${lines[i]}`);
+      if (open(i)) body.push(mark);
+      i += 1;
+    };
+    for (const e of h.edits) {
+      while (i < e.at) keep();
+      for (let k = 0; k < e.remove; k += 1) {
+        body.push(`-${lines[i]}`);
+        if (open(i)) body.push(mark);
+        i += 1;
+        removed += 1;
+      }
+      for (const l of e.add) body.push(`+${l}`);
+      added += e.add.length;
+      if (e.remove && e.add.length && i === lines.length && !finalNewline) body.push(mark);
+    }
+    while (i < to) keep();
+    const oldCount = to - from;
+    out.push(`@@ -${from + 1},${oldCount} +${from + 1 + delta},${oldCount - removed + added} @@`, ...body);
+    delta += added - removed;
+  }
+  return `${out.join("\n")}
+`;
+}
+function readable(path, text) {
+  const no = (refused) => ({ refused });
+  if (!PLAIN_PATH.test(String(path)) || String(path).split("/").some((s) => s === "." || s === "..")) return no("the file's name has characters a patch header cannot carry as they are");
+  if (typeof text !== "string" || !text.trim()) return no("the workflow file was not read");
+  if ((0, import_yaml2.parseAllDocuments)(text).length !== 1) return no("the file holds more than one YAML document");
+  const doc = (0, import_yaml2.parseDocument)(text);
+  if (doc.errors.length) return no("the file does not parse as YAML");
+  const top = doc.contents;
+  if (!(0, import_yaml2.isMap)(top) || top.flow) return no("the top level is not a block mapping");
+  let js;
+  try {
+    js = doc.toJS();
+  } catch {
+    return no("the file does not read as a workflow (an alias that resolves to nothing, or too many aliases)");
+  }
+  return { doc, top, js };
+}
+var keyOf = (pair) => (0, import_yaml2.isScalar)(pair.key) ? pair.key.value : void 0;
+var pairOf = (map, name) => (0, import_yaml2.isMap)(map) ? map.items.find((p) => keyOf(p) === name) : void 0;
+function patched(text, plans) {
+  try {
+    const doc = (0, import_yaml2.parseDocument)(text);
+    for (const p of plans) p.apply(doc);
+    const after = applyEdits(text, plans.flatMap((p) => p.edits));
+    const again = (0, import_yaml2.parseDocument)(after);
+    return !again.errors.length && isDeepStrictEqual(again.toJS(), doc.toJS()) ? after : null;
+  } catch {
+    return null;
+  }
+}
+function cancelPlan(text, { top, js }) {
+  const no = (refused) => ({ refused });
+  if (pairOf(top, "concurrency")) return no("the workflow already has a concurrency setting; add cancel-in-progress to it by hand");
+  const triggers = triggersOf(js);
+  if (triggers.includes("workflow_call")) return no("a reusable workflow (workflow_call): a concurrency group here also binds the runs that call it");
+  if (!triggers.some((t) => PR_TRIGGERS.includes(t))) return no("no pull request trigger");
+  const jobs = pairOf(top, "jobs");
+  const at = jobs?.key?.range?.[0];
+  if (!Number.isInteger(at) || lineStart(text, at) !== at) return no("no top-level jobs key at the start of a line to place the group before");
+  let offset = at;
+  for (; ; ) {
+    if (offset === 0) break;
+    const prev = lineStart(text, offset - 1);
+    if (!/^#/.test(text.slice(prev, offset))) break;
+    offset = prev;
+  }
+  const first = (0, import_yaml2.isMap)(jobs.value) ? jobs.value.items[0]?.key?.range?.[0] : null;
+  const unit = Number.isInteger(first) && first - lineStart(text, first) > 0 ? first - lineStart(text, first) : 2;
+  const cr = text.slice(0, at).endsWith("\r\n") || /\r\n/.test(text) ? "\r" : "";
+  return {
+    edits: [{ at: lineOf(text, offset), remove: 0, add: [...cancelBlock(unit), ""].map((l) => `${l}${cr}`) }],
+    apply: (doc) => doc.set("concurrency", doc.createNode({ group: CANCEL_GROUP, "cancel-in-progress": true }))
+  };
+}
+function pinTarget(uses, { self = null, call: call2 = false } = {}) {
+  const u = parseUses(uses);
+  if (!u || u.pinned) return null;
+  const repo = u.name.split("/")[0];
+  if (![u.owner, repo].every((s) => NAME.test(s) && s !== "." && s !== "..")) return { reason: "not an owner/repository reference" };
+  const full = `${u.owner}/${repo}`.toLowerCase();
+  if (call2 && self && full === String(self).toLowerCase()) return { reason: "this repository's own reusable workflow: call it locally (uses: ./.github/workflows/...), which runs from the caller's commit" };
+  if (!PLAIN_TAG.test(u.ref) || u.ref.includes("..") || u.ref.includes("//") || /[/.]$/.test(u.ref)) return { reason: "a ref with characters outside a plain tag name" };
+  return { key: `${full}@${u.ref}`, owner: u.owner, repo, ref: u.ref };
+}
+function pinTargets(files, { self = null } = {}) {
+  const out = /* @__PURE__ */ new Map();
+  for (const text of files.values()) {
+    for (const u of scanWorkflow(text).unpinned) {
+      const t = pinTarget(u.uses, { self, call: u.step === void 0 });
+      if (t && t.key && !out.has(t.key)) out.set(t.key, t);
+    }
+  }
+  return [...out.values()];
+}
+function pinPlan(text, { top }, { pins = /* @__PURE__ */ new Map(), self = null } = {}) {
+  const sites = [];
+  const jobs = pairOf(top, "jobs")?.value;
+  for (const jp of (0, import_yaml2.isMap)(jobs) ? jobs.items : []) {
+    const id = keyOf(jp);
+    if (id === void 0 || !(0, import_yaml2.isMap)(jp.value)) continue;
+    const called = pairOf(jp.value, "uses");
+    if (called) sites.push({ path: ["jobs", id, "uses"], node: called.value, call: true });
+    const steps = pairOf(jp.value, "steps")?.value;
+    ((0, import_yaml2.isSeq)(steps) ? steps.items : []).forEach((st, i) => {
+      const used = pairOf(st, "uses");
+      if (used) sites.push({ path: ["jobs", id, "steps", i, "uses"], node: used.value, call: false });
+    });
+  }
+  const { lines } = linesOf(text);
+  const edits = [];
+  const changes = [];
+  const pinned = /* @__PURE__ */ new Map();
+  const left = /* @__PURE__ */ new Map();
+  const leave = (uses, reason) => left.set(`${uses}\0${reason}`, { uses, reason });
+  for (const s of sites) {
+    const uses = (0, import_yaml2.isScalar)(s.node) && typeof s.node.value === "string" ? s.node.value : null;
+    const target = uses === null ? null : pinTarget(uses, { self, call: s.call });
+    if (!target) continue;
+    if (target.reason) {
+      leave(uses, target.reason);
+      continue;
+    }
+    const pin = pins.get(target.key);
+    if (!pin || !/^[0-9a-f]{40}$/.test(String(pin.sha))) {
+      leave(uses, pin && pin.reason ? pin.reason : "its tag was not resolved");
+      continue;
+    }
+    const u = parseUses(uses);
+    if (uses !== `${u.owner}/${u.name}@${u.ref}`) {
+      leave(uses, "written with space or a line end inside the value");
+      continue;
+    }
+    const [start, end] = s.node.range || [];
+    const src = Number.isInteger(start) ? text.slice(start, end) : "";
+    const quoted = s.node.type === "QUOTE_DOUBLE" || s.node.type === "QUOTE_SINGLE";
+    const literal = s.node.type === "PLAIN" ? src === uses : quoted && src.length === uses.length + 2 && src.slice(1, -1) === uses;
+    if (!literal) {
+      leave(uses, "written as a block scalar, over several lines or with escapes");
+      continue;
+    }
+    const at = lineOf(text, start);
+    if (edits.some((e) => e.at === at)) {
+      leave(uses, "on a line with another reference");
+      continue;
+    }
+    const cr = lines[at].endsWith("\r") ? "\r" : "";
+    const line = cr ? lines[at].slice(0, -1) : lines[at];
+    const from = start - lineStart(text, start);
+    const rest = line.slice(from + src.length);
+    const comment = /^\s+#\s*(.*)$/.exec(rest);
+    if (rest.trim() && !comment) {
+      leave(uses, "inside a flow mapping ({ }), where the tag cannot follow it as a comment");
+      continue;
+    }
+    const named = comment && comment[1].startsWith(u.ref) && !/[A-Za-z0-9_.+/-]/.test(comment[1].charAt(u.ref.length));
+    const tail = !comment ? ` # ${u.ref}` : named ? rest : ` # ${u.ref} ${rest.trimStart()}`;
+    const value = `${u.owner}/${u.name}@${pin.sha}`;
+    const quote = quoted ? src[0] : "";
+    edits.push({ at, remove: 1, add: [`${line.slice(0, from)}${quote}${value}${quote}${tail}${cr}`] });
+    changes.push({ path: s.path, value });
+    pinned.set(uses, { uses, sha: pin.sha });
+  }
+  const meta = () => ({ pinned: [...pinned.values()], references: edits.length, left: [...left.values()] });
+  if (!edits.length) return { refused: left.size ? "no reference in this file is one the patch can pin" : "no unpinned reference found where the patch looks (a job's uses, or a step's)", ...meta() };
+  return {
+    edits,
+    apply: (doc) => {
+      for (const c of changes) doc.getIn(c.path, true).value = c.value;
+    },
+    // What the patched file still references unpinned, with the reason for each the walk gave none.
+    finish: (after) => {
+      for (const u of scanWorkflow(after).unpinned) {
+        if (![...left.values()].some((l) => l.uses === u.uses)) leave(u.uses, "not reached by the patch (written through an alias, or outside a job's steps)");
+      }
+      return meta();
+    }
+  };
+}
+function timeoutPlan(text, { top }, { jobs = [] } = {}) {
+  const { lines } = linesOf(text);
+  const map = pairOf(top, "jobs")?.value;
+  const edits = [];
+  const changes = [];
+  const set = [];
+  const left = [];
+  for (const want of jobs) {
+    const leave = (reason) => left.push({ job: String(want.id), reason });
+    if (!Number.isInteger(want.minutes) || want.minutes < 1) {
+      leave("no whole number of minutes to set");
+      continue;
+    }
+    const jp = (0, import_yaml2.isMap)(map) ? map.items.find((p) => keyOf(p) !== void 0 && String(keyOf(p)) === String(want.id)) : void 0;
+    if (!jp || !(0, import_yaml2.isMap)(jp.value) || jp.value.flow) {
+      leave("the job is not written as a block mapping in this file");
+      continue;
+    }
+    if (pairOf(jp.value, "timeout-minutes")) {
+      leave("it has a timeout-minutes already: tighten it by hand");
+      continue;
+    }
+    if (jp.value.anchor) {
+      leave("the job is written with a YAML anchor: a limit set on it would reach every job that repeats it");
+      continue;
+    }
+    if (want.skip) {
+      leave(String(want.skip));
+      continue;
+    }
+    const key = pairOf(jp.value, "steps")?.key?.range?.[0];
+    const indent = Number.isInteger(key) ? text.slice(lineStart(text, key), key) : null;
+    if (indent === null || indent.trim()) {
+      leave("no steps key at the start of a line to place the limit before");
+      continue;
+    }
+    let at = lineOf(text, key);
+    const cr = lines[at].endsWith("\r") ? "\r" : "";
+    while (at > 0 && lines[at - 1].startsWith(`${indent}#`)) at -= 1;
+    if (edits.some((e) => e.at === at)) {
+      leave("on a line another job's limit already goes before");
+      continue;
+    }
+    edits.push({ at, remove: 0, add: [`${indent}timeout-minutes: ${want.minutes}${cr}`] });
+    changes.push({ path: ["jobs", keyOf(jp), "timeout-minutes"], value: want.minutes });
+    set.push({ job: String(want.id), minutes: want.minutes });
+  }
+  if (!edits.length) return { refused: "no job in this file is one the patch can set a limit on", jobs: [], left };
+  return { edits, apply: (doc) => {
+    for (const c of changes) doc.setIn(c.path, c.value);
+  }, jobs: set, left };
+}
+var PLANS = { cancel: cancelPlan, pins: pinPlan, timeouts: timeoutPlan };
+var UNCHECKED = "the patched file does not read as the workflow plus the change; left for a hand edit";
+function planFix(kind, path, text, opts = {}) {
+  try {
+    const file = readable(path, text);
+    if (file.refused) return { path, refused: file.refused };
+    const { finish, ...plan } = PLANS[kind](text, file, opts);
+    if (plan.refused) return { path, ...plan };
+    const after = patched(text, [plan]);
+    if (after === null) return { path, refused: UNCHECKED };
+    return { path, ...plan, ...finish ? finish(after) : {} };
+  } catch {
+    return { path, refused: "the patch could not be built from this file; left for a hand edit" };
+  }
+}
+function filePatch(path, text, plans) {
+  const kept = [];
+  const dropped = [];
+  for (const p of plans) {
+    if (patched(text, [...kept, p]) === null) dropped.push(p);
+    else kept.push(p);
+  }
+  return { patch: kept.length ? editsPatch(path, text, kept.flatMap((p) => p.edits)) : null, kept, dropped };
+}
+function offeredFix(text, { edits, apply, ...plan }) {
+  if (plan.refused) return plan;
+  const { path, ...what } = plan;
+  return { path, patch: editsPatch(path, text, edits), ...what };
+}
+
+// src/collect.mjs
+var encodePath = (path) => String(path).split("/").map(encodeURIComponent).join("/");
+var MAX_REUSABLE_READS = 12;
+var MAX_PIN_READS = 60;
+var DUP_RUNS_PER_KIND = 2;
+var RERUNS_PER_WORKFLOW = 3;
+var PULL_REQUEST_EVENTS = /* @__PURE__ */ new Set(["pull_request", "pull_request_target"]);
+var kindOf = (r) => r.event === "push" ? "push" : PULL_REQUEST_EVENTS.has(r.event) ? "pull_request" : null;
+var LOCKFILES = ["package-lock.json", "pnpm-lock.yaml", "yarn.lock", "bun.lockb", "bun.lock", "poetry.lock", "uv.lock", "Pipfile.lock", "go.sum", "Cargo.lock", "Gemfile.lock"];
+function groupRuns(runs, names = /* @__PURE__ */ new Map()) {
+  const groups = /* @__PURE__ */ new Map();
+  for (const r of runs) {
+    const key = r.workflow_id != null ? `id:${r.workflow_id}` : r.path ? `path:${String(r.path).split("@")[0]}` : `name:${r.name}`;
+    if (!groups.has(key)) groups.set(key, []);
+    groups.get(key).push(r);
+  }
+  const labelled = [...groups.values()].map((rs) => {
+    const counts = /* @__PURE__ */ new Map();
+    for (const r of rs) counts.set(r.name, (counts.get(r.name) || 0) + 1);
+    const best = Math.max(...counts.values());
+    const known = rs[0].workflow_id != null ? names.get(rs[0].workflow_id) : void 0;
+    const name = typeof known === "string" && known ? known : String(rs.find((r) => counts.get(r.name) === best).name);
+    return { name, path: String(rs[0].path || "").split("@")[0], rs };
+  });
+  const taken = /* @__PURE__ */ new Map();
+  for (const g of labelled) taken.set(g.name, (taken.get(g.name) || 0) + 1);
+  const out = /* @__PURE__ */ new Map();
+  for (const g of labelled) out.set(taken.get(g.name) > 1 && g.path ? `${g.name} (${g.path})` : g.name, g.rs);
+  return out;
+}
+async function collect(client, repo, { days = 7, perWorkflow = 5, perOutcome = 2, workflows = 8, only = [], now = /* @__PURE__ */ new Date(), maxPages: askedPages = 5, maxScanFiles = 30, logs = true, artifacts = true, pins: resolvePins = false, maxLogBytes = 8 * 1048576, maxArtifactBytes = 8 * 1048576, onProgress = () => {
+} } = {}) {
+  const asked = Math.floor(Number(askedPages));
+  const maxPages = Number.isFinite(asked) ? Math.max(1, Math.min(10, asked)) : 1;
+  const since = new Date(now.getTime() - days * 864e5).toISOString().replace(/\.\d{3}Z$/, "Z");
+  const runs = [];
+  let truncated = false;
+  onProgress("reading workflow runs");
+  const runsPage = (page) => client.get(`repos/${repo}/actions/runs?per_page=100&page=${page}&created=${encodeURIComponent(">=" + since)}`);
+  const first = await runsPage(1);
+  if (!first) throw new NotFoundError(repo);
+  runs.push(...first.workflow_runs || []);
+  if (!runs.length) return null;
+  const total = Number.isFinite(first.total_count) ? first.total_count : null;
+  const settle = (p) => p.then((value) => ({ value }), (error) => ({ error }));
+  const settled = async (p) => {
+    const r = await p;
+    if (r.error) throw r.error;
+    return r.value;
+  };
+  const early = {
+    listing: settle(client.get(`repos/${repo}/contents/.github/workflows`)),
+    meta: settle(client.get(`repos/${repo}`)),
+    root: settle(client.get(`repos/${repo}/contents`)),
+    workflows: settle(client.get(`repos/${repo}/actions/workflows?per_page=100&page=1`))
+  };
+  if ((first.workflow_runs || []).length === 100 && maxPages > 1) {
+    if (total !== null) {
+      const pages = Math.min(maxPages, Math.ceil(total / 100));
+      const rest = await Promise.all(Array.from({ length: pages - 1 }, (_, i) => runsPage(i + 2)));
+      for (const d of rest) if (d) runs.push(...d.workflow_runs || []);
+      truncated = total > maxPages * 100;
+    } else {
+      for (let page = 2; page <= maxPages; page++) {
+        const d = await runsPage(page);
+        if (!d) break;
+        const batch = d.workflow_runs || [];
+        runs.push(...batch);
+        if (batch.length < 100) break;
+        if (page === maxPages) truncated = true;
+      }
+    }
+  } else if ((first.workflow_runs || []).length === 100 && maxPages === 1) {
+    truncated = total === null || total > 100;
+  }
+  const seenRuns = /* @__PURE__ */ new Set();
+  for (let i = runs.length - 1; i >= 0; i--) {
+    const id = runs[i] && runs[i].id;
+    if (id == null) continue;
+    if (seenRuns.has(id)) runs.splice(i, 1);
+    else seenRuns.add(id);
+  }
+  if (!runs.length) return null;
+  const oldest = Math.min(...runs.map((r) => Date.parse(r.created_at)));
+  const coveredDays = truncated ? Math.max(0.25, (now.getTime() - oldest) / 864e5) : days;
+  const workflowNames = /* @__PURE__ */ new Map();
+  const wantedIds = new Set(runs.map((r) => r.workflow_id).filter((id) => id != null));
+  try {
+    for (let page = 1, seen = 0; ; page++) {
+      const listed2 = page === 1 ? await settled(early.workflows) : await client.get(`repos/${repo}/actions/workflows?per_page=100&page=${page}`);
+      const batch = listed2 && Array.isArray(listed2.workflows) ? listed2.workflows : [];
+      seen += batch.length;
+      for (const w of batch) if (w && w.id != null && typeof w.name === "string") workflowNames.set(w.id, w.name);
+      const total2 = listed2 && Number.isFinite(listed2.total_count) ? listed2.total_count : Infinity;
+      if (batch.length < 100 || seen >= total2 || [...wantedIds].every((id) => workflowNames.has(id))) break;
+    }
+  } catch (e) {
+    if (e instanceof RateLimitError) throw e;
+  }
+  const byWf = groupRuns(runs, workflowNames);
+  const wanted = only.map((n) => String(n).trim().toLowerCase()).filter(Boolean);
+  const ranked = [...byWf.entries()].sort((a, b) => b[1].length - a[1].length);
+  const namesOf = (label, rs) => /* @__PURE__ */ new Set([String(label).toLowerCase(), ...rs.map((r) => String(r.name).toLowerCase())]);
+  const matches = (label, rs, n) => namesOf(label, rs).has(String(n).trim().toLowerCase());
+  const top = wanted.length ? ranked.filter(([label, rs]) => wanted.some((n) => matches(label, rs, n))) : ranked.slice(0, workflows);
+  const onlyMissing = wanted.length ? only.filter((n) => String(n).trim() && !ranked.some(([label, rs]) => matches(label, rs, n))) : [];
+  const samples = /* @__PURE__ */ new Map();
+  const sampleRunIds = /* @__PURE__ */ new Map();
+  const outcomeSamples = /* @__PURE__ */ new Map();
+  const rawJobs = /* @__PURE__ */ new Map();
+  const pagedJobs = async (r, query = "") => {
+    const url = (page) => `repos/${repo}/actions/runs/${r.id}/jobs?${query}per_page=100&page=${page}`;
+    const first2 = await client.get(url(1));
+    if (!first2) return null;
+    const jobs = [...first2.jobs || []];
+    const total2 = Number.isFinite(first2.total_count) ? first2.total_count : jobs.length;
+    const pages = Math.min(10, Math.ceil(total2 / 100));
+    if (pages > 1) {
+      const rest = await Promise.all(Array.from({ length: pages - 1 }, (_, i) => client.get(url(i + 2))));
+      for (const d of rest) if (d) jobs.push(...d.jobs || []);
+    }
+    return { ...first2, jobs, complete: jobs.length >= total2 };
+  };
+  const jobsRaw = (r) => {
+    if (!rawJobs.has(r.id)) rawJobs.set(r.id, pagedJobs(r));
+    return rawJobs.get(r.id);
+  };
+  const attemptsOf = async (r) => {
+    try {
+      const j = await pagedJobs(r, "filter=all&");
+      return j && j.complete ? j.jobs : null;
+    } catch (e) {
+      if (e instanceof RateLimitError) throw e;
+      return null;
+    }
+  };
+  const jobsOf3 = async (r) => {
+    const j = await jobsRaw(r);
+    return j ? (j.jobs || []).filter((x) => x.started_at && x.completed_at && x.conclusion !== "skipped") : null;
+  };
+  const samplePaths = [...new Set(top.map(([, rs]) => String(rs[0].path || "").split("@")[0]).filter((p) => p.startsWith(".github/workflows/")))];
+  const sampleTextsP = Promise.all(samplePaths.map((path) => settle(client.getRaw(`repos/${repo}/contents/${encodePath(path)}`))));
+  const timed = await Promise.all(top.map(async ([wf, rs], n) => {
+    onProgress(`timing ${wf} (${n + 1}/${top.length})`);
+    const ok = rs.filter((r) => r.status === "completed" && r.conclusion === "success").slice(0, perWorkflow);
+    const outcomes = ["failure", "cancelled", "timed_out"].map((outcome) => [outcome, rs.filter((r) => r.status === "completed" && r.conclusion === outcome).slice(0, perOutcome)]);
+    const kindsOfCommit = /* @__PURE__ */ new Map();
+    for (const r of rs) {
+      const kind = kindOf(r);
+      if (!kind) continue;
+      if (!kindsOfCommit.has(r.head_sha)) kindsOfCommit.set(r.head_sha, /* @__PURE__ */ new Set());
+      kindsOfCommit.get(r.head_sha).add(kind);
+    }
+    const ofDupCommit = (r) => kindOf(r) && (kindsOfCommit.get(r.head_sha) || /* @__PURE__ */ new Set()).size === 2;
+    const okIds = new Set(ok.map((r) => r.id));
+    const dupPicked = ["push", "pull_request"].flatMap((kind) => {
+      const held = ok.filter((r) => ofDupCommit(r) && kindOf(r) === kind).length;
+      return rs.filter((r) => !okIds.has(r.id) && r.status === "completed" && r.conclusion === "success" && kindOf(r) === kind && ofDupCommit(r)).slice(0, Math.max(0, DUP_RUNS_PER_KIND - held));
+    });
+    const rerunPicked = rs.filter((r) => r.status === "completed" && (r.run_attempt || 1) > 1).slice(0, RERUNS_PER_WORKFLOW);
+    const [okJobs, dupJobs, rerunJobs, ...outcomeJobs] = await Promise.all([
+      Promise.all(ok.map(jobsOf3)),
+      Promise.all(dupPicked.map(jobsOf3)),
+      Promise.all(rerunPicked.map(attemptsOf)),
+      ...outcomes.map(([, picked]) => Promise.all(picked.map(jobsOf3)))
+    ]);
+    const byOutcome = {};
+    outcomes.forEach(([outcome], i) => {
+      const got = outcomeJobs[i].filter(Boolean);
+      if (got.length) byOutcome[outcome] = got;
+    });
+    const okRuns = ok.map((r, i) => [r.id, okJobs[i]]).filter(([, jobs]) => jobs);
+    const dupRuns = dupPicked.map((r, i) => ({ id: r.id, jobs: dupJobs[i] })).filter((d) => d.jobs);
+    return [wf, okRuns.map(([, jobs]) => jobs), byOutcome, okRuns.map(([id]) => id), dupRuns, rerunJobs.filter(Boolean)];
+  }));
+  const dupSamples = /* @__PURE__ */ new Map();
+  const rerunSamples = /* @__PURE__ */ new Map();
+  for (const [wf, jobsPerRun, byOutcome, runIds, dupRuns, rerunJobs] of timed) {
+    samples.set(wf, jobsPerRun);
+    sampleRunIds.set(wf, runIds);
+    outcomeSamples.set(wf, byOutcome);
+    dupSamples.set(wf, dupRuns);
+    rerunSamples.set(wf, rerunJobs);
+  }
+  if (logs && typeof client.sizeOf === "function") {
+    onProgress("reading log sizes");
+    const newest = [...samples.values()].flatMap((jobsPerRun) => jobsPerRun[0] || []).filter((j) => j && j.id != null);
+    const sizes = await Promise.all(newest.map((j) => settle(client.sizeOf(`repos/${repo}/actions/jobs/${j.id}/logs`))));
+    newest.forEach((j, i) => {
+      const s = sizes[i];
+      if (s && Number.isFinite(s.value)) j.log_bytes = s.value;
+    });
+  }
+  onProgress("reading workflow files");
+  const files = /* @__PURE__ */ new Map();
+  const fileReads = /* @__PURE__ */ new Map();
+  const sampleTexts = await Promise.all((await sampleTextsP).map((r) => settled(Promise.resolve(r))));
+  samplePaths.forEach((path, i) => {
+    const text = sampleTexts[i];
+    fileReads.set(path, typeof text === "string" ? text : null);
+    files.set(path, text || "");
+  });
+  if ((logs || artifacts) && typeof client.fileOf === "function") {
+    const rethrow = (r) => {
+      if (r.error instanceof RateLimitError) throw r.error;
+      return r.value;
+    };
+    for (const [wf, rs] of top) {
+      const text = files.get(String(rs[0].path || "").split("@")[0]);
+      const newest = (samples.get(wf) || [])[0] || [];
+      if (!text || !newest.length) continue;
+      const doc = parseWorkflow(text);
+      if (logs) {
+        const assigned = assignJobRuns(allJobTimeouts(doc).map((t) => ({ id: t.id, name: t.name, reusable: Boolean(t.reusable) })), [...new Set(newest.map((j) => String(j.name || "")))]);
+        const wanted2 = /* @__PURE__ */ new Set();
+        for (const r of repeatedTests(doc)) {
+          for (const id of r.jobs) {
+            const names2 = assigned.get(id) || [];
+            if (names2.length !== 1) continue;
+            const js = newest.filter((j) => String(j.name || "") === names2[0] && j.id != null);
+            if (js.length === 1) wanted2.add(js[0]);
+          }
+        }
+        if (wanted2.size) {
+          onProgress(`reading step logs of ${wf}`);
+          const jobs = [...wanted2];
+          const texts = await Promise.all(jobs.map((j) => settle(client.fileOf(`repos/${repo}/actions/jobs/${j.id}/logs`, { max: maxLogBytes }))));
+          jobs.forEach((j, i) => {
+            const t = rethrow(texts[i]);
+            if (typeof t === "string") j.log_text = t;
+          });
+        }
+      }
+      if (artifacts) {
+        const names2 = new Set(duplicateUploads(doc).map((u) => u.name).filter((n) => n !== null));
+        const runId = (newest.find((j) => j.run_id != null) || {}).run_id;
+        if (names2.size && runId != null) {
+          onProgress(`reading artifacts of ${wf}`);
+          const listing2 = rethrow(await settle(client.get(`repos/${repo}/actions/runs/${runId}/artifacts?per_page=100`)));
+          const complete = listing2 && Array.isArray(listing2.artifacts) && !(Number.isFinite(listing2.total_count) && listing2.total_count > listing2.artifacts.length);
+          const listed2 = complete ? listing2.artifacts : null;
+          if (listed2) {
+            const picked = listed2.filter((a) => a && a.id != null && !a.expired && names2.has(String(a.name)));
+            const zips = await Promise.all(picked.map((a) => settle(client.fileOf(`repos/${repo}/actions/artifacts/${a.id}/zip`, { bytes: true, max: maxArtifactBytes }))));
+            const record = picked.map((a, i) => {
+              const zip = rethrow(zips[i]);
+              return { name: String(a.name), bytes: Number(a.size_in_bytes) || 0, entries: Buffer.isBuffer(zip) ? zipEntries(zip) : null };
+            });
+            for (const j of newest) j.run_artifacts = record;
+          }
+        }
+      }
+    }
+  }
+  onProgress("scanning workflow files");
+  const [listing, meta, rootListing] = await Promise.all([settled(early.listing), settled(early.meta), settled(early.root)]);
+  const workflowPaths = (Array.isArray(listing) ? listing : []).filter((x) => x && x.type === "file" && /\.ya?ml$/i.test(String(x.name || ""))).map((x) => `.github/workflows/${x.name}`).sort();
+  const listed = Array.isArray(listing);
+  const scanFiles = /* @__PURE__ */ new Map();
+  const unreadable = [];
+  const candidates = listed ? workflowPaths : [...files.keys()];
+  const toScan = candidates.slice(0, maxScanFiles);
+  const scanTexts = await Promise.all(toScan.map((path) => {
+    const known = fileReads.get(path);
+    return known !== void 0 ? known : client.getRaw(`repos/${repo}/contents/${encodePath(path)}`);
+  }));
+  toScan.forEach((path, i) => {
+    if (typeof scanTexts[i] === "string") scanFiles.set(path, scanTexts[i]);
+    else unreadable.push(path);
+  });
+  const scanned = { read: scanFiles.size, of: listed ? workflowPaths.length : null, unreadable };
+  const reusableFiles = /* @__PURE__ */ new Map();
+  let calls = [...scanFiles.values()].flatMap((text) => callsOf(text)).map((c) => c.key).filter(isRemoteKey);
+  for (let depth = 0; depth < MAX_CALL_DEPTH && calls.length; depth++) {
+    const batch = [...new Set(calls)].filter((k) => !reusableFiles.has(k)).slice(0, Math.max(0, MAX_REUSABLE_READS - reusableFiles.size));
+    if (!batch.length) break;
+    const texts = await Promise.all(batch.map(async (k) => {
+      const p = remoteParts(k);
+      try {
+        return await client.getRaw(`repos/${p.owner}/${p.repo}/contents/${encodePath(p.path)}?ref=${encodeURIComponent(p.ref)}`);
+      } catch (e) {
+        if (e instanceof RateLimitError) throw e;
+        return null;
+      }
+    }));
+    calls = [];
+    batch.forEach((k, i) => {
+      const text = typeof texts[i] === "string" ? texts[i] : null;
+      reusableFiles.set(k, text);
+      if (text) calls.push(...callsOf(text, remoteParts(k)).map((c) => c.key).filter(isRemoteKey));
+    });
+  }
+  const defaultBranch = meta && typeof meta.default_branch === "string" ? meta.default_branch : null;
+  const visibility = meta && typeof meta.visibility === "string" ? meta.visibility : meta && typeof meta.private === "boolean" ? meta.private ? "private" : "public" : null;
+  const root = rootListing || [];
+  const names = new Set((Array.isArray(root) ? root : []).map((x) => x && x.name));
+  const lockfiles = LOCKFILES.filter((f) => names.has(f)).sort();
+  onProgress("reading merge gates");
+  const gates = await collectGates(client, repo, { runs, byWf, defaultBranch, rootNames: Array.isArray(rootListing) ? names : null, jobsRaw, settle, settled });
+  let pins = null;
+  if (resolvePins && typeof client.getSha === "function") {
+    onProgress("resolving action tags");
+    pins = /* @__PURE__ */ new Map();
+    const targets = pinTargets(scanFiles, { self: repo });
+    for (const t of targets.slice(MAX_PIN_READS)) pins.set(t.key, { reason: `its tag was not resolved (more than ${MAX_PIN_READS} distinct references)` });
+    await Promise.all(targets.slice(0, MAX_PIN_READS).map(async (t) => {
+      try {
+        const sha = await client.getSha(`repos/${t.owner}/${t.repo}/commits/refs/tags/${encodePath(t.ref)}`);
+        if (sha === null) pins.set(t.key, { reason: `${t.owner}/${t.repo} was not found, or the token cannot read it` });
+        else if (/^[0-9a-f]{40}$/.test(String(sha).trim())) pins.set(t.key, { sha: String(sha).trim() });
+        else pins.set(t.key, { reason: "its tag could not be read" });
+      } catch (e) {
+        if (e instanceof RateLimitError) pins.set(t.key, { reason: "its tag was not resolved (the API calls kept in reserve were reached)" });
+        else if (e instanceof GitHubError && e.status === 422) pins.set(t.key, { reason: "not a tag there (a branch, or a tag that is gone): pin the release it means" });
+        else pins.set(t.key, { reason: "its tag could not be read" });
+      }
+    }));
+  }
+  return { runs, byWf, samples, sampleRunIds, outcomeSamples, dupSamples, rerunSamples, scanFiles, reusableFiles, pins, scanned, coveredDays, truncated, since, files, lockfiles, defaultBranch, visibility, gates, only: wanted.length ? only : [], onlyMissing };
+}
+var PR_EVENTS = /* @__PURE__ */ new Set(["pull_request", "pull_request_target", "merge_group"]);
+var RENOVATE_FILES = ["renovate.json", "renovate.json5", ".renovaterc", ".renovaterc.json", ".renovaterc.json5"];
+async function collectGates(client, repo, { runs, byWf, defaultBranch, rootNames, jobsRaw, settle, settled }) {
+  const soft = async (p) => {
+    try {
+      return { ok: true, value: await settled(settle(p)) };
+    } catch (e) {
+      if (e instanceof RateLimitError) throw e;
+      return { ok: false, value: null };
+    }
+  };
+  const branch = defaultBranch ? encodeURIComponent(defaultBranch) : null;
+  const prRuns = [];
+  let unfinishedOnly = false;
+  for (const rs of byWf.values()) {
+    const ok = rs.find((r) => PR_EVENTS.has(r.event) && r.status === "completed" && r.conclusion === "success");
+    const any = ok || rs.find((r) => PR_EVENTS.has(r.event) && r.status === "completed") || rs.find((r) => PR_EVENTS.has(r.event));
+    if (!any) continue;
+    prRuns.push(any);
+    if (!ok) unfinishedOnly = true;
+  }
+  const [rules, branchInfo, githubDir, ...prJobLists] = await Promise.all([
+    branch ? soft(client.get(`repos/${repo}/rules/branches/${branch}?per_page=100`)) : { ok: false, value: null },
+    branch ? soft(client.get(`repos/${repo}/branches/${branch}`)) : { ok: false, value: null },
+    soft(client.get(`repos/${repo}/contents/.github`)),
+    ...prRuns.map((r) => soft(jobsRaw(r)))
+  ]);
+  let required = null;
+  const rulesRead = rules.ok && Array.isArray(rules.value);
+  const protection = branchInfo.ok && branchInfo.value ? branchInfo.value.protection : void 0;
+  const classicRead = protection !== void 0 && protection !== null;
+  if (rulesRead || classicRead) {
+    const seen = /* @__PURE__ */ new Map();
+    const add = (context, integrationId) => {
+      if (typeof context !== "string" || !context) return;
+      const key = `${context}\0${integrationId ?? ""}`;
+      if (!seen.has(key)) seen.set(key, { context, integrationId: integrationId ?? null });
+    };
+    if (rulesRead) {
+      for (const rule of rules.value) {
+        if (rule && rule.type === "required_status_checks") {
+          for (const c of rule.parameters && rule.parameters.required_status_checks || []) add(c && c.context, c && c.integration_id);
+        }
+      }
+    }
+    if (classicRead && protection.enabled !== false) {
+      const rsc = protection.required_status_checks || {};
+      if (rsc.enforcement_level !== "off") {
+        for (const c of rsc.contexts || []) add(c, null);
+        for (const c of rsc.checks || []) add(c && c.context, c && c.app_id);
+      }
+    }
+    required = [...seen.values()];
+  }
+  const requiredComplete = rulesRead && classicRead;
+  const prChecks = /* @__PURE__ */ new Set();
+  let prJobsRead = 0;
+  let prJobsComplete = prRuns.length > 0 && !unfinishedOnly;
+  prJobLists.forEach((r) => {
+    if (r.ok && r.value && Array.isArray(r.value.jobs)) {
+      prJobsRead += 1;
+      if (r.value.complete === false) prJobsComplete = false;
+      for (const j of r.value.jobs) if (j && typeof j.name === "string") prChecks.add(j.name);
+    } else {
+      prJobsComplete = false;
+    }
+  });
+  const codeScanningRuns = runs.some((r) => String(r.path || "").startsWith("dynamic/github-code-scanning"));
+  const dependabotRuns = runs.some((r) => String(r.path || "").startsWith("dynamic/dependabot"));
+  const ghNames = githubDir.ok && Array.isArray(githubDir.value) ? new Set(githubDir.value.map((x) => x && x.name)) : null;
+  const dependabotFile = ghNames ? ghNames.has("dependabot.yml") || ghNames.has("dependabot.yaml") : null;
+  const renovateFile = ghNames && rootNames ? RENOVATE_FILES.some((f) => rootNames.has(f) || ghNames.has(f)) : null;
+  return {
+    branch: defaultBranch,
+    required,
+    required_complete: requiredComplete,
+    pr_runs_seen: prRuns.length,
+    pr_runs_read: prJobsRead,
+    pr_jobs_complete: prJobsComplete,
+    pr_checks: [...prChecks].sort(),
+    code_scanning_runs: codeScanningRuns,
+    dependency_updates: dependabotRuns || dependabotFile || renovateFile ? true : dependabotFile === null || renovateFile === null ? null : false
+  };
+}
+
+// src/util.mjs
+function secs(a, b) {
+  return Math.max(0, (Date.parse(b) - Date.parse(a)) / 1e3);
+}
+function mean(v) {
+  return v.length ? v.reduce((a, b) => a + b, 0) / v.length : 0;
+}
+function median(v) {
+  if (!v.length) return 0;
+  const s = [...v].sort((x, y) => x - y);
+  const m = s.length >> 1;
+  return s.length % 2 ? s[m] : (s[m - 1] + s[m]) / 2;
+}
+function pct(v, q) {
+  if (!v.length) return 0;
+  const s = [...v].sort((x, y) => x - y);
+  return s[Math.min(s.length - 1, Math.floor(q * s.length))];
+}
+function round(x, digits = 0) {
+  const f = 10 ** digits;
+  return Math.round(x * f) / f;
+}
+function fmtS(x) {
+  return x < 120 ? `${Math.round(x)} s` : `${(x / 60).toFixed(1)} min`;
+}
+function sum(v) {
+  return v.reduce((a, b) => a + b, 0);
+}
+function countBy(items, key) {
+  const out = {};
+  for (const it of items) {
+    const k = key(it);
+    out[k] = (out[k] || 0) + 1;
+  }
+  return out;
+}
+
 // src/gates.mjs
 var ACTIONS_APP = 15368;
 var isActionsCheck = (c) => c.integrationId === ACTIONS_APP;
-var PR_TRIGGERS = /* @__PURE__ */ new Set(["pull_request", "pull_request_target", "merge_group"]);
+var PR_TRIGGERS2 = /* @__PURE__ */ new Set(["pull_request", "pull_request_target", "merge_group"]);
 var CODE_SCANNERS = /^(github\/codeql-action\/(init|analyze)|returntocorp\/semgrep-action|semgrep\/semgrep-action|snyk\/actions\/(?!setup@)|sonarsource\/(sonarcloud-github-action|sonarqube-scan-action|sonarcloud-github-c-cpp|sonarqube-github-c-cpp)|bearer\/bearer-action)/i;
 var SCANNER_IMAGES = /* @__PURE__ */ new Set(["semgrep", "snyk", "sonar-scanner-cli", "bearer"]);
 var imageName = (image) => String(image || "").trim().toLowerCase().replace(/^docker:\/\//, "").split("/").pop().split(/[:@]/)[0];
@@ -9737,7 +10229,7 @@ function fileFacts(scanFiles, reusable = /* @__PURE__ */ new Map()) {
   for (const [path, text] of scanFiles) {
     const doc = parseWorkflow(text);
     if (!Object.keys(doc).length) continue;
-    if (triggersOf(doc).some((t) => PR_TRIGGERS.has(t))) onPr.push(path);
+    if (triggersOf(doc).some((t) => PR_TRIGGERS2.has(t))) onPr.push(path);
     visit(doc, null, /* @__PURE__ */ new Set(), 0);
   }
   return { onPr, codeql, unread: [...unread].sort() };
@@ -9855,226 +10347,6 @@ function gateFindings(gates, { scanFiles = /* @__PURE__ */ new Map(), reusable =
     });
   }
   return F;
-}
-
-// src/fix.mjs
-var import_yaml2 = __toESM(require_dist(), 1);
-import { isDeepStrictEqual } from "node:util";
-
-// src/advice.mjs
-var LOCK_OF = {
-  npm: "package-lock.json",
-  pnpm: "pnpm-lock.yaml",
-  yarn: "yarn.lock",
-  bun: "bun.lock",
-  uv: "uv.lock",
-  poetry: "poetry.lock",
-  pipenv: "Pipfile.lock",
-  pip: "requirements.txt",
-  go: "go.sum",
-  bundler: "Gemfile.lock",
-  cargo: "Cargo.lock"
-};
-function managerOf(installers = [], lockfiles = []) {
-  if (installers.length) return installers[0];
-  const byLock = Object.entries(LOCK_OF).find(([, lock]) => lockfiles.includes(lock) || lock === "bun.lock" && lockfiles.includes("bun.lockb"));
-  return byLock ? byLock[0] : "npm";
-}
-function cacheExample(manager, lockfiles = []) {
-  const committed = (name) => lockfiles.includes(name);
-  switch (manager) {
-    case "npm":
-      if (committed("package-lock.json")) return "# on the existing actions/setup-node step\nwith:\n  cache: npm";
-      return [
-        "# no lockfile is committed, so key the cache on package.json",
-        "- uses: actions/cache",
-        "  with:",
-        "    path: ~/.npm",
-        "    key: ${{ runner.os }}-npm-${{ hashFiles('**/package.json') }}",
-        "    restore-keys: ${{ runner.os }}-npm-"
-      ].join("\n");
-    case "pnpm":
-      return "# on the existing actions/setup-node step (after pnpm/action-setup)\nwith:\n  cache: pnpm";
-    case "yarn":
-      return "# on the existing actions/setup-node step\nwith:\n  cache: yarn";
-    case "uv":
-      return "# on the existing astral-sh/setup-uv step\nwith:\n  enable-cache: true";
-    case "poetry":
-      return "# on the existing actions/setup-python step (after installing poetry)\nwith:\n  cache: poetry";
-    case "pipenv":
-      return "# on the existing actions/setup-python step\nwith:\n  cache: pipenv";
-    case "pip":
-      return "# on the existing actions/setup-python step\nwith:\n  cache: pip";
-    case "go":
-      return "# on the existing actions/setup-go step (v4 and later cache unless told not to)\nwith:\n  cache: true\n  cache-dependency-path: go.sum";
-    case "bundler":
-      return "# on the existing ruby/setup-ruby step\nwith:\n  bundler-cache: true";
-    case "cargo":
-      return [
-        "- uses: actions/cache",
-        "  with:",
-        "    path: |",
-        "      ~/.cargo/registry",
-        "      ~/.cargo/git",
-        "      target",
-        "    key: ${{ runner.os }}-cargo-${{ hashFiles('**/Cargo.lock') }}"
-      ].join("\n");
-    case "bun":
-      return [
-        "- uses: actions/cache",
-        "  with:",
-        "    path: ~/.bun/install/cache",
-        `    key: \${{ runner.os }}-bun-\${{ hashFiles('**/${committed("bun.lockb") ? "bun.lockb" : "bun.lock"}') }}`
-      ].join("\n");
-    default:
-      return "";
-  }
-}
-var CANCEL_GROUP = "${{ github.workflow }}-${{ github.event_name }}-${{ github.event.pull_request.number || github.run_id }}";
-var CANCEL_OUTDATED = [
-  "concurrency:",
-  `  group: ${CANCEL_GROUP}`,
-  "  cancel-in-progress: true"
-].join("\n");
-function triggerExample(pushBranches = [], defaultBranch = null) {
-  const named = pushBranches.find((b) => b === "main" || b === "master");
-  const branch = defaultBranch || named;
-  if (branch) return `on:
-  push:
-    branches: [${JSON.stringify(branch)}]
-  pull_request:`;
-  return "on:\n  push:\n    branches: [DEFAULT-BRANCH]   # replace with the repository's default branch\n  pull_request:";
-}
-var ONE_RUN_PER_COMMIT = [
-  "concurrency:",
-  "  group: ${{ github.workflow }}-${{ github.event.pull_request.head.sha || github.sha }}",
-  "  cancel-in-progress: true"
-].join("\n");
-function checkoutAdvice(checkout = {}) {
-  const causes = [];
-  const lines = [];
-  if (checkout.fullHistory) {
-    causes.push("`fetch-depth: 0` fetches the whole history");
-    lines.push("  fetch-depth: 1   # or the few commits the job reads");
-  } else if (checkout.depth > 1) {
-    causes.push(`\`fetch-depth: ${checkout.depth}\` fetches ${checkout.depth} commits`);
-    lines.push(`  fetch-depth: 1   # or the fewest of the ${checkout.depth} commits the job reads`);
-  }
-  if (checkout.lfs) {
-    causes.push("`lfs: true` downloads every LFS object");
-    lines.push("  lfs: false       # in the jobs that do not read the LFS files");
-  }
-  if (checkout.submodules) {
-    causes.push("`submodules` clones each submodule");
-    lines.push("  submodules: false");
-  }
-  if (checkout.tags) {
-    causes.push("`fetch-tags: true` fetches every tag");
-    lines.push("  fetch-tags: false");
-  }
-  if (causes.length) return { causes, example: `# on the existing actions/checkout step
-with:
-${lines.join("\n")}` };
-  return {
-    causes,
-    // actions/checkout's sparse-checkout runs in cone mode by default, which takes directories only
-    // (git rejects a file path there) and always includes the files at the repository root.
-    example: "# on the existing actions/checkout step: fetch only the directories the job reads\n# (cone mode, the default: list directories; files at the root are always included)\nwith:\n  sparse-checkout: |\n    src\n    test"
-  };
-}
-var FORK_TO_HOSTED = "github.event.pull_request && github.event.pull_request.head.repo.full_name != github.repository && 'ubuntu-latest'";
-function forkGuardExample(runsOn) {
-  if (typeof runsOn === "string") {
-    const whole = /^\s*\$\{\{([\s\S]*)\}\}\s*$/.exec(runsOn);
-    if (whole) return `runs-on: \${{ ${FORK_TO_HOSTED} || (${whole[1].trim()}) }}`;
-    if (runsOn.includes("${{")) return "";
-    return `runs-on: \${{ ${FORK_TO_HOSTED} || '${runsOn.replace(/'/g, "''")}' }}`;
-  }
-  if (Array.isArray(runsOn) && runsOn.every((l) => typeof l === "string" && !l.includes("${{"))) {
-    return `runs-on: \${{ ${FORK_TO_HOSTED} || fromJSON('${JSON.stringify(runsOn).replace(/'/g, "''")}') }}`;
-  }
-  return "";
-}
-
-// src/fix.mjs
-var PR_TRIGGERS2 = ["pull_request", "pull_request_target"];
-function cancelBlock(unit) {
-  const pad = " ".repeat(unit);
-  return ["concurrency:", `${pad}group: ${CANCEL_GROUP}`, `${pad}cancel-in-progress: true`];
-}
-var lineStart = (text, offset) => text.lastIndexOf("\n", offset - 1) + 1;
-function insertionPatch(path, text, offset, insert, eol = "\n") {
-  const finalNewline = text.endsWith("\n");
-  const lines = text.split("\n");
-  if (finalNewline) lines.pop();
-  const at = text.slice(0, offset).split("\n").length - 1;
-  const from = Math.max(0, at - 3);
-  const to = Math.min(lines.length, at + 3);
-  const before = lines.slice(from, at);
-  const after = lines.slice(at, to);
-  const cr = eol === "\r\n" ? "\r" : "";
-  const body = [
-    ...before.map((l) => ` ${l}`),
-    ...insert.map((l) => `+${l}${cr}`),
-    ...after.map((l) => ` ${l}`)
-  ];
-  if (!finalNewline && to === lines.length && after.length) body.push("\\ No newline at end of file");
-  const oldCount = before.length + after.length;
-  const newCount = oldCount + insert.length;
-  return [
-    `diff --git a/${path} b/${path}`,
-    `--- a/${path}`,
-    `+++ b/${path}`,
-    `@@ -${from + 1},${oldCount} +${from + 1},${newCount} @@`,
-    ...body,
-    ""
-  ].join("\n");
-}
-function cancelOutdatedFix(path, text) {
-  const no = (refused) => ({ path, refused });
-  if (typeof text !== "string" || !text.trim()) return no("the workflow file was not read");
-  if ((0, import_yaml2.parseAllDocuments)(text).length !== 1) return no("the file holds more than one YAML document");
-  const doc = (0, import_yaml2.parseDocument)(text);
-  if (doc.errors.length) return no("the file does not parse as YAML");
-  const top = doc.contents;
-  if (!(0, import_yaml2.isMap)(top) || top.flow) return no("the top level is not a block mapping");
-  const key = (p) => (0, import_yaml2.isScalar)(p.key) ? String(p.key.value) : null;
-  if (top.items.some((p) => key(p) === "concurrency")) return no("the workflow already has a concurrency setting; add cancel-in-progress to it by hand");
-  let js;
-  try {
-    js = doc.toJS();
-  } catch {
-    return no("the file does not read as a workflow (an alias that resolves to nothing, or too many aliases)");
-  }
-  const triggers = triggersOf(js);
-  if (triggers.includes("workflow_call")) return no("a reusable workflow (workflow_call): a concurrency group here also binds the runs that call it");
-  if (!triggers.some((t) => PR_TRIGGERS2.includes(t))) return no("no pull request trigger");
-  const jobs = top.items.find((p) => key(p) === "jobs");
-  const at = jobs?.key?.range?.[0];
-  if (!Number.isInteger(at) || lineStart(text, at) !== at) return no("no top-level jobs key at the start of a line to place the group before");
-  let offset = at;
-  for (; ; ) {
-    if (offset === 0) break;
-    const prev = lineStart(text, offset - 1);
-    if (!/^#/.test(text.slice(prev, offset))) break;
-    offset = prev;
-  }
-  const first = (0, import_yaml2.isMap)(jobs.value) ? jobs.value.items[0]?.key?.range?.[0] : null;
-  const unit = Number.isInteger(first) && first - lineStart(text, first) > 0 ? first - lineStart(text, first) : 2;
-  const eol = text.slice(0, at).endsWith("\r\n") || /\r\n/.test(text) ? "\r\n" : "\n";
-  const insert = [...cancelBlock(unit), ""];
-  const patched = text.slice(0, offset) + insert.map((l) => l + eol).join("") + text.slice(offset);
-  let after;
-  try {
-    after = (0, import_yaml2.parse)(patched);
-  } catch {
-    return no("the patched file does not parse; left for a hand edit");
-  }
-  const { concurrency, ...rest } = after ?? {};
-  if (!isDeepStrictEqual(rest, js) || !concurrency || concurrency.group !== CANCEL_GROUP || concurrency["cancel-in-progress"] !== true) {
-    return no("the patched file does not read as the workflow plus the group; left for a hand edit");
-  }
-  return { path, patch: insertionPatch(path, text, offset, insert, eol) };
 }
 
 // src/analyse.mjs
@@ -10217,14 +10489,14 @@ function rerunSeconds(jobs) {
     if (!byAttempt.has(n)) byAttempt.set(n, []);
     byAttempt.get(n).push(j);
   }
-  const keyOf = (j) => `${j.name}\0${j.started_at}\0${j.completed_at}`;
+  const keyOf2 = (j) => `${j.name}\0${j.started_at}\0${j.completed_at}`;
   let before = /* @__PURE__ */ new Map();
   let total = 0;
   for (const n of [...byAttempt.keys()].sort((a, b) => a - b)) {
     const unmatched = new Map(before);
     const here = /* @__PURE__ */ new Map();
     for (const j of byAttempt.get(n)) {
-      const key = keyOf(j);
+      const key = keyOf2(j);
       here.set(key, (here.get(key) || 0) + 1);
       if (n === 1) continue;
       if ((unmatched.get(key) || 0) > 0) unmatched.set(key, unmatched.get(key) - 1);
@@ -10934,7 +11206,7 @@ function groupFindings(F) {
       ...timeouts[0],
       evidence,
       example,
-      parts: null,
+      parts,
       workflow: `${names.length} workflows: ${names.slice(0, 5).join(", ")}${names.length > 5 ? " and more" : ""}`
     };
     F = [...F.filter((f) => !timeouts.includes(f)), merged];
@@ -10960,24 +11232,54 @@ function groupFindings(F) {
   const risk = (f) => f.unit === "risk" ? 1 : 0;
   return out.sort((a, b) => risk(b) - risk(a) || b.saving - a.saving);
 }
-function patchesFor(findings, workflows, files = /* @__PURE__ */ new Map()) {
+function patchesFor(findings, workflows, files = /* @__PURE__ */ new Map(), { scanFiles = /* @__PURE__ */ new Map(), pins = null, repo = null } = {}) {
   const byName = new Map(workflows.map((w) => [w.workflow, w]));
+  const nameOf = new Map(workflows.filter((w) => w.path).map((w) => [w.path, w.workflow]));
+  const textOf = (path) => scanFiles.has(path) ? scanFiles.get(path) : files.get(path);
+  const plans = [];
   const seen = /* @__PURE__ */ new Set();
-  const out = [];
+  const once = (kind, path) => !seen.has(`${kind}\0${path}`) && Boolean(seen.add(`${kind}\0${path}`));
   for (const f of findings) {
-    if (f.what !== "outdated runs keep going") continue;
-    const w = byName.get(f.workflow);
-    if (!w || !w.path || seen.has(w.path)) continue;
-    seen.add(w.path);
-    let fix;
-    try {
-      fix = cancelOutdatedFix(w.path, files.get(w.path));
-    } catch {
-      fix = { path: w.path, refused: "the patch could not be built from this file; left for a hand edit" };
+    if (f.what === "outdated runs keep going") {
+      const w = byName.get(f.workflow);
+      if (w && w.path && once("cancel", w.path)) plans.push({ workflow: f.workflow, what: f.what, plan: planFix("cancel", w.path, textOf(w.path)) });
+    } else if (f.what === "actions not pinned to a commit" && pins) {
+      for (const [path, text] of scanFiles) {
+        if (scanWorkflow(text).unpinned.length && once("pins", path)) plans.push({ workflow: nameOf.get(path) || path, what: f.what, plan: planFix("pins", path, text, { pins, self: repo }) });
+      }
+    } else if (f.what === "jobs without a working timeout") {
+      const byPath = /* @__PURE__ */ new Map();
+      for (const part of f.parts || []) {
+        if (!part.path) continue;
+        if (!byPath.has(part.path)) byPath.set(part.path, { workflow: part.workflow, thin: null, jobs: /* @__PURE__ */ new Map() });
+        const file = byPath.get(part.path);
+        if (part.thin !== null && part.thin !== void 0) file.thin = file.thin === null ? part.thin : Math.min(file.thin, part.thin);
+        for (const t of part.loose) {
+          const had = file.jobs.get(t.id);
+          file.jobs.set(t.id, { id: t.id, minutes: Math.max(t.suggest, had ? had.minutes : 0), sampled: Math.min(t.sampled, had ? had.sampled : Infinity) });
+        }
+      }
+      for (const [path, file] of byPath) {
+        if (!once("timeouts", path)) continue;
+        const times = (n) => n === 1 ? "once" : n === 2 ? "twice" : `${n} times`;
+        const skip = (j) => j.sampled < T.thinSample ? { skip: `timed only ${times(j.sampled)} in the sampled runs, too few to set a limit from (--per-workflow times more runs)` } : {};
+        const plan = file.thin !== null ? { path, refused: `timed from only ${file.thin} successful run${file.thin === 1 ? "" : "s"}, too few to set a limit from (a longer window, --days, reads more)`, jobs: [], left: [] } : planFix("timeouts", path, textOf(path), { jobs: [...file.jobs.values()].map((j) => ({ id: j.id, minutes: j.minutes, ...skip(j) })) });
+        plans.push({ workflow: file.workflow, what: f.what, plan });
+      }
     }
-    out.push({ workflow: f.workflow, what: f.what, ...fix });
   }
-  return out;
+  const patches = [];
+  const paths = [...new Set(plans.filter((p) => !p.plan.refused).map((p) => p.plan.path))];
+  for (const path of paths) {
+    const mine = plans.filter((p) => !p.plan.refused && p.plan.path === path);
+    const { patch, dropped } = filePatch(path, textOf(path), mine.map((p) => p.plan));
+    for (const p of mine) if (dropped.includes(p.plan)) p.plan = { path, refused: "it could not be combined with the other patches to this file; left for a hand edit" };
+    if (patch) patches.push(patch);
+  }
+  return {
+    fixes: plans.map(({ workflow, what, plan }) => ({ workflow, what, ...offeredFix(textOf(plan.path), plan) })),
+    patch: patches.join("")
+  };
 }
 function analyse(repo, data) {
   return withParseCache(() => analyseParsed(repo, data));
@@ -10998,7 +11300,8 @@ function analyseParsed(repo, data) {
   }
   workflows.sort((a, b) => b.job_minutes_week - a.job_minutes_week);
   const raw = [...workflows.flatMap((w) => workflowFindings(w, { lockKey, hasLock, lockfiles: data.lockfiles, defaultBranch: data.defaultBranch || null, isPublic: data.visibility === "public" ? true : data.visibility ? "private" : false })), ...repoFindings(workflows), ...runnerReuseFinding(data.samples || /* @__PURE__ */ new Map()), ...scanFindings(data.scanFiles || /* @__PURE__ */ new Map(), { repo, reusable: data.reusableFiles || /* @__PURE__ */ new Map() }), ...gateFindings(data.gates, { scanFiles: data.scanFiles || /* @__PURE__ */ new Map(), reusable: data.reusableFiles || /* @__PURE__ */ new Map(), scanned: data.scanned, visibility: data.visibility })];
-  const findings = groupFindings(raw).filter((f) => f.unit === "wait" || f.unit === "risk" || f.unit === "guard" || f.unit === "log" || f.what === "an artifact that duplicates another upload" || f.saving >= T.minSavingWeek).map((f) => ({
+  const grouped = groupFindings(raw).filter((f) => f.unit === "wait" || f.unit === "risk" || f.unit === "guard" || f.unit === "log" || f.what === "an artifact that duplicates another upload" || f.saving >= T.minSavingWeek);
+  const findings = grouped.map((f) => ({
     saving_min_week: round(f.saving, 1),
     unit: f.unit || "job",
     workflow: f.workflow,
@@ -11011,6 +11314,7 @@ function analyseParsed(repo, data) {
     // A log finding's figure is megabytes a week, not minutes; it rides beside the saving.
     ...f.unit === "log" ? { log_mb_week: f.log_mb_week } : {}
   }));
+  const { fixes, patch } = patchesFor(grouped, workflows, data.files, { scanFiles: data.scanFiles || /* @__PURE__ */ new Map(), pins: data.pins || null, repo });
   return {
     repo,
     covered_days: round(data.coveredDays, 2),
@@ -11028,9 +11332,11 @@ function analyseParsed(repo, data) {
     workflows,
     job_minutes_week_sampled: round(sum(workflows.map((w) => w.job_minutes_week)), 1),
     findings,
-    // A patch for each finding that has one (today: outdated runs keep going), against the workflow
-    // file the audit read, or the reason a file is left for a hand edit. One per file.
-    fixes: patchesFor(findings, workflows, data.files),
+    // A patch for each finding that has one (outdated runs, unpinned actions once their tags are
+    // resolved, jobs without a working timeout), against the workflow file the audit read, or the
+    // reason a file is left for a hand edit; and the one diff that holds them all, a file at a time.
+    fixes,
+    fix_patch: patch,
     saving_min_week_total: round(sum(findings.filter((f) => f.unit === "job").map((f) => f.saving_min_week)), 1),
     billed_minutes_week_sampled: round(sum(workflows.map((w) => w.billed_minutes_week)), 1),
     billed_saving_min_week_total: round(sum(findings.filter((f) => f.unit === "billed").map((f) => f.saving_min_week)), 1)
@@ -11092,6 +11398,41 @@ var GUARDS = {
   "pull request checks merges do not wait for": "merging a pull request whose checks fail"
 };
 var guardsAgainst = (f) => GUARDS[f.what] || null;
+function patchNote(a, f) {
+  const fixes = (Array.isArray(a.fixes) ? a.fixes : []).filter((x) => x && x.what === f.what);
+  const code = (t) => md(`\`${t}\``);
+  const some = (xs, n, one) => `${xs.slice(0, n).map(one).join("; ")}${xs.length > n ? `; and ${xs.length - n} more` : ""}`;
+  const done = fixes.filter((x) => x.patch);
+  const paths = [...new Set(done.map((x) => x.path))];
+  const where2 = paths.length === 1 ? code(paths[0]) : `${paths.length} files (${some(paths, 4, code)})`;
+  const left = fixes.flatMap((x) => (Array.isArray(x.left) ? x.left : []).map((l) => ({ ...l, path: x.path })));
+  const refused = fixes.filter((x) => !x.patch && !(Array.isArray(x.left) && x.left.length));
+  const reasons = some(refused, 3, (x) => `${code(x.path)}: ${md(x.refused)}`);
+  const none = !refused.length ? "" : ` No patch for ${reasons}.`;
+  const nothing = refused.length ? `**Patch:** none for ${reasons}.` : "**Patch:** none.";
+  if (f.what === "outdated runs keep going") {
+    const fx = fixes.find((x) => x.workflow === f.workflow);
+    if (!fx) return null;
+    return fx.patch ? `**Patch:** \`--fix FILE\` writes it for ${code(fx.path)}, checked to parse back to the same workflow plus the group; apply it with \`git apply FILE\`.` : `**Patch:** none for ${code(fx.path)}: ${md(fx.refused)}.`;
+  }
+  if (f.what === "actions not pinned to a commit") {
+    if (!fixes.length) return "**Patch:** `--fix FILE` also resolves each tag to the commit it names today (one more API call for each distinct reference) and writes the pins as a patch for `git apply`.";
+    const seen = /* @__PURE__ */ new Set();
+    const hand = left.filter((l) => !seen.has(`${l.uses}\0${l.reason}`) && seen.add(`${l.uses}\0${l.reason}`));
+    const byHand = hand.length ? ` Left for a hand edit: ${some(hand, 5, (l) => `${code(l.uses)} (${md(l.reason)})`)}.` : "";
+    const refs = done.reduce((n, x) => n + (num(x.references) ? x.references : 0), 0);
+    const lead = done.length ? `**Patch:** \`--fix FILE\` pins ${plural(refs, "reference")} in ${where2} to the commit each tag names today, the tag kept in a comment; each file is checked to parse back to the same workflow with only those references changed. Check the commits against the actions' releases, then \`git apply FILE\`.` : nothing;
+    return `${lead}${byHand}${done.length ? none : ""}`;
+  }
+  if (f.what === "jobs without a working timeout") {
+    if (!fixes.length) return null;
+    const byHand = left.length ? ` Left for a hand edit: ${some(left, 5, (l) => `${md(l.job)} in ${code(l.path)} (${md(l.reason)})`)}.` : "";
+    const jobs = done.reduce((n, x) => n + (Array.isArray(x.jobs) ? x.jobs.length : 0), 0);
+    const lead = done.length ? `**Patch:** \`--fix FILE\` sets \`timeout-minutes\` on ${plural(jobs, "job")} in ${where2}, each to the limit suggested here, checked to parse back to the same workflow plus the limits; apply it with \`git apply FILE\`.` : nothing;
+    return `${lead}${byHand}${done.length ? none : ""}`;
+  }
+  return null;
+}
 function savingText(f) {
   if (isRisk(f)) return "a security and stability risk, not minutes";
   if (f.unit === "log") return num(f.log_mb_week) ? `about ${f.log_mb_week} MB of log a week (measured), not minutes` : "log volume, not minutes";
@@ -11174,10 +11515,8 @@ function report(a, { maxFindings = 8 } = {}) {
       L.push(`**Fix:** ${md(f.fix)}.${f.tradeoff ? "  " : ""}`);
       if (f.tradeoff) L.push(`**Trade-off:** ${md(f.tradeoff)}.`);
       if (f.example) L.push("", ...fence(f.example));
-      const fx = (a.fixes || []).find((x) => x.what === f.what && x.workflow === f.workflow);
-      if (fx) {
-        L.push("", fx.patch ? `**Patch:** \`--fix FILE\` writes it for ${md(`\`${fx.path}\``)}, checked to parse back to the same workflow plus the group; apply it with \`git apply FILE\`.` : `**Patch:** none for ${md(`\`${fx.path}\``)}: ${md(fx.refused)}.`);
-      }
+      const note = patchNote(a, f);
+      if (note) L.push("", note);
       L.push("");
     });
     if (a.findings.length > maxFindings) L.push(`${plural(a.findings.length - maxFindings, "smaller finding")} not shown; the JSON report (\`--json\`) lists all of them.`, "");
@@ -11488,19 +11827,19 @@ function compare2(before, after) {
 }
 
 // src/version.mjs
-var VERSION = "0.5.1";
+var VERSION = "0.6.0";
 
 // src/index.mjs
 var MAX_RUNS_LIMIT = 1e3;
 var MAX_RUNS_DEFAULT = 500;
 var REPO_RE = /^(?!\.{1,2}\/)[A-Za-z0-9_.-]+\/(?!\.{1,2}$)[A-Za-z0-9_.-]+$/;
-async function audit({ repo, token, fetchImpl, baseUrl, days = 7, workflows = 8, perWorkflow = 5, maxRuns = MAX_RUNS_DEFAULT, only = [], now, client, onProgress } = {}) {
+async function audit({ repo, token, fetchImpl, baseUrl, days = 7, workflows = 8, perWorkflow = 5, maxRuns = MAX_RUNS_DEFAULT, only = [], fix = false, now, client, onProgress } = {}) {
   if (!REPO_RE.test(String(repo))) throw new Error(`not an owner/name repository: ${repo}`);
   if (!Number.isInteger(maxRuns) || maxRuns < 100 || maxRuns > MAX_RUNS_LIMIT || maxRuns % 100 !== 0) {
     throw new Error(`maxRuns must be a multiple of 100 from 100 to ${MAX_RUNS_LIMIT}, got ${maxRuns}`);
   }
   const c = client || createClient({ token, fetchImpl, baseUrl });
-  const data = await collect(c, repo, { days, workflows, perWorkflow, only, now, onProgress, maxPages: maxRuns / 100 });
+  const data = await collect(c, repo, { days, workflows, perWorkflow, only, now, onProgress, maxPages: maxRuns / 100, pins: Boolean(fix) });
   if (!data) return null;
   const a = analyse(repo, data);
   a.api_calls = c.calls;
@@ -11554,8 +11893,10 @@ Token: GITHUB_TOKEN or GH_TOKEN, else \`gh auth token\`.
   --json             print the report as JSON instead of markdown
   --save FILE        also save the JSON report, as a baseline for compare
   --html FILE        also write the report as an HTML page
-  --fix FILE         also write the patches the report offers, one file for \`git apply\`
-                     (today: a concurrency group that cancels a pull request's outdated runs)
+  --fix FILE         also write the patches the report offers, one file for \`git apply\`: a
+                     concurrency group that cancels a pull request's outdated runs, each action
+                     pinned to the commit its tag names today (one more API call for each
+                     distinct reference), and a timeout on each job that has none
 
 The method: audit and --save before.json, make one change, let it run, audit again with
 --save after.json, then \`ci-wizard compare before.json after.json\` shows what moved.`;
@@ -11711,7 +12052,7 @@ ${USAGE}
   let a;
   try {
     const only = values.only.flatMap((v) => v.split(",")).map((v) => v.trim()).filter(Boolean);
-    a = await audit({ repo, token, fetchImpl, baseUrl: apiBase(env), days, workflows, perWorkflow, maxRuns, only, onProgress });
+    a = await audit({ repo, token, fetchImpl, baseUrl: apiBase(env), days, workflows, perWorkflow, maxRuns, only, fix: Boolean(values.fix), onProgress });
   } catch (err) {
     if (live) stderr.write("\r\x1B[K");
     stderr.write(`ci-wizard: ${err.message}
@@ -11737,17 +12078,25 @@ ${USAGE}
 `);
   if (values.fix) {
     const fixes = a.fixes || [];
-    const patches = fixes.filter((f) => f.patch);
-    if (patches.length) {
-      writeFileSync(values.fix, patches.map((f) => f.patch).join(""));
-      stderr.write(`ci-wizard: wrote ${patches.length} patch${patches.length === 1 ? "" : "es"} to ${values.fix} (${patches.map((f) => plain(f.path)).join(", ")}); check it, then \`git apply ${values.fix}\` in a checkout of the default branch
+    const files = [...new Set(fixes.filter((f) => f.patch).map((f) => f.path))];
+    if (a.fix_patch && files.length) {
+      writeFileSync(values.fix, a.fix_patch);
+      stderr.write(`ci-wizard: wrote ${files.length} patch${files.length === 1 ? "" : "es"} to ${values.fix} (${files.map((f) => plain(f)).join(", ")}); check it, then \`git apply ${values.fix}\` in a checkout of the default branch
+`);
+      const pinned = fixes.reduce((n, f) => n + (f.patch && Number.isInteger(f.references) ? f.references : 0), 0);
+      if (pinned) stderr.write(`ci-wizard: ${pinned} action reference${pinned === 1 ? "" : "s"} pinned to the commit each tag names today; check them against the actions' releases before you apply
 `);
     } else {
       stderr.write(`ci-wizard: no patch to write${fixes.length ? "" : ": no finding of this audit has one"}; ${values.fix} was not written
 `);
     }
-    for (const f of fixes.filter((x) => !x.patch)) stderr.write(`ci-wizard: no patch for ${plain(f.path)} (${plain(f.workflow)}): ${plain(f.refused)}
+    const one = (s) => plain(s).replace(/\n/g, " ");
+    for (const f of fixes.filter((x) => !x.patch && !(x.left || []).length)) stderr.write(`ci-wizard: no patch for ${one(f.path)} (${one(f.what)}): ${one(f.refused)}
 `);
+    for (const f of fixes) {
+      for (const l of f.left || []) stderr.write(`ci-wizard: left for a hand edit in ${one(f.path)}: ${one(l.uses ?? `job ${l.job}`)} (${one(l.reason)})
+`);
+    }
   }
   return 0;
 }
