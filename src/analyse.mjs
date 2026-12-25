@@ -1039,16 +1039,19 @@ export function patchesFor(findings, workflows, files = new Map(), { scanFiles =
   const byName = new Map(workflows.map((w) => [w.workflow, w]));
   const nameOf = new Map(workflows.filter((w) => w.path).map((w) => [w.path, w.workflow]));
   const textOf = (path) => (scanFiles.has(path) ? scanFiles.get(path) : files.get(path));
+  // What to plan, in the findings' order; the planning itself goes file by file below, so the
+  // plans for one file follow one another and the file is parsed once for all of them.
   const plans = [];
+  const ask = (workflow, what, path, make) => plans.push({ workflow, what, path, make, plan: null });
   const seen = new Set();
   const once = (kind, path) => !seen.has(`${kind}\u0000${path}`) && Boolean(seen.add(`${kind}\u0000${path}`));
   for (const f of findings) {
     if (f.what === 'outdated runs keep going') {
       const w = byName.get(f.workflow);
-      if (w && w.path && once('cancel', w.path)) plans.push({ workflow: f.workflow, what: f.what, plan: planFix('cancel', w.path, textOf(w.path)) });
+      if (w && w.path && once('cancel', w.path)) ask(f.workflow, f.what, w.path, () => planFix('cancel', w.path, textOf(w.path)));
     } else if (f.what === 'actions not pinned to a commit' && pins) {
       for (const [path, text] of scanFiles) {
-        if (scanWorkflow(text).unpinned.length && once('pins', path)) plans.push({ workflow: nameOf.get(path) || path, what: f.what, plan: planFix('pins', path, text, { pins, self: repo }) });
+        if (scanWorkflow(text).unpinned.length && once('pins', path)) ask(nameOf.get(path) || path, f.what, path, () => planFix('pins', path, text, { pins, self: repo }));
       }
     } else if (f.what === 'jobs without a working timeout') {
       // A file's jobs come from every workflow timed from it (two workflows can share one path
@@ -1069,18 +1072,21 @@ export function patchesFor(findings, workflows, files = new Map(), { scanFiles =
       for (const [path, file] of byPath) {
         if (!once('timeouts', path)) continue;
         const skip = (j) => (j.inRuns < T.thinSample ? { skip: `it ran in only ${j.inRuns} of the sampled runs, too few to set a limit from (--per-workflow times more runs)` } : {});
-        const plan = file.thin !== null
+        ask(file.workflow, f.what, path, () => (file.thin !== null
           ? { path, refused: `timed from only ${file.thin} successful run${file.thin === 1 ? '' : 's'}, too few to set a limit from (a longer window, --days, reads more)`, jobs: [], left: [] }
-          : planFix('timeouts', path, textOf(path), { jobs: [...file.jobs.values()].map((j) => ({ id: j.id, minutes: j.minutes, ...skip(j) })) });
-        plans.push({ workflow: file.workflow, what: f.what, plan });
+          : planFix('timeouts', path, textOf(path), { jobs: [...file.jobs.values()].map((j) => ({ id: j.id, minutes: j.minutes, ...skip(j) })) })));
       }
     }
   }
-  // One diff per file from the plans that hold together; one that does not is a refusal.
+  // A file at a time: its plans, then one diff from those that hold together; one that does not is
+  // a refusal.
+  const byFile = new Map();
+  for (const p of plans) byFile.set(p.path, [...(byFile.get(p.path) || []), p]);
   const patches = [];
-  const paths = [...new Set(plans.filter((p) => !p.plan.refused).map((p) => p.plan.path))];
-  for (const path of paths) {
-    const mine = plans.filter((p) => !p.plan.refused && p.plan.path === path);
+  for (const [path, asked] of byFile) {
+    for (const p of asked) p.plan = p.make();
+    const mine = asked.filter((p) => !p.plan.refused);
+    if (!mine.length) continue;
     const { patch, dropped } = filePatch(path, textOf(path), mine.map((p) => p.plan));
     for (const p of mine) if (dropped.includes(p.plan)) p.plan = { path, refused: 'it could not be combined with the other patches to this file; left for a hand edit' };
     if (patch) patches.push(patch);

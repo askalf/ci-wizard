@@ -3881,8 +3881,8 @@ var require_resolve_props = __commonJS({
             hasSpace = false;
         }
       }
-      const last = tokens[tokens.length - 1];
-      const end = last ? last.offset + last.source.length : offset;
+      const last2 = tokens[tokens.length - 1];
+      const end = last2 ? last2.offset + last2.source.length : offset;
       if (reqSpace && next && next.type !== "space" && next.type !== "newline" && next.type !== "comma" && (next.type !== "scalar" || next.source !== "")) {
         onError(next.offset, "MISSING_CHAR", "Tags and anchors must be separated from the next token by white space");
       }
@@ -4730,9 +4730,9 @@ var require_resolve_flow_scalar = __commonJS({
         }
         pos = line.lastIndex;
       }
-      const last = /[ \t]*(.*)/sy;
-      last.lastIndex = pos;
-      match = last.exec(source);
+      const last2 = /[ \t]*(.*)/sy;
+      last2.lastIndex = pos;
+      match = last2.exec(source);
       return res + sep + (match?.[1] ?? "");
     }
     function doubleQuotedValue(source, onError) {
@@ -6639,12 +6639,12 @@ var require_parser = __commonJS({
               yield* this.pop(token);
           }
           if ((top.type === "document" || top.type === "block-map" || top.type === "block-seq") && (token.type === "block-map" || token.type === "block-seq")) {
-            const last = token.items[token.items.length - 1];
-            if (last && !last.sep && !last.value && last.start.length > 0 && findNonEmptyIndex(last.start) === -1 && (token.indent === 0 || last.start.every((st) => st.type !== "comment" || st.indent < token.indent))) {
+            const last2 = token.items[token.items.length - 1];
+            if (last2 && !last2.sep && !last2.value && last2.start.length > 0 && findNonEmptyIndex(last2.start) === -1 && (token.indent === 0 || last2.start.every((st) => st.type !== "comment" || st.indent < token.indent))) {
               if (top.type === "document")
-                top.end = last.start;
+                top.end = last2.start;
               else
-                top.items.push({ start: last.start });
+                top.items.push({ start: last2.start });
               token.items.splice(-1, 1);
             }
           }
@@ -6768,8 +6768,8 @@ var require_parser = __commonJS({
             this.onKeyLine = false;
             if (it.value) {
               const end = "end" in it.value ? it.value.end : void 0;
-              const last = Array.isArray(end) ? end[end.length - 1] : void 0;
-              if (last?.type === "comment")
+              const last2 = Array.isArray(end) ? end[end.length - 1] : void 0;
+              if (last2?.type === "comment")
                 end?.push(this.sourceToken);
               else
                 map.items.push({ start: [this.sourceToken] });
@@ -6961,8 +6961,8 @@ var require_parser = __commonJS({
           case "newline":
             if (it.value) {
               const end = "end" in it.value ? it.value.end : void 0;
-              const last = Array.isArray(end) ? end[end.length - 1] : void 0;
-              if (last?.type === "comment")
+              const last2 = Array.isArray(end) ? end[end.length - 1] : void 0;
+              if (last2?.type === "comment")
                 end?.push(this.sourceToken);
               else
                 seq.items.push({ start: [this.sourceToken] });
@@ -8437,20 +8437,20 @@ function inOrder(literals, { rest = false } = {}) {
   return {
     test(name) {
       const s = String(name);
-      const last = literals.length - 1;
+      const last2 = literals.length - 1;
       if (!s.startsWith(literals[0])) return false;
       let pos = literals[0].length;
-      if (last === 0) return rest ? s.length > pos : s.length === pos;
-      for (let i = 1; i < last; i += 1) {
+      if (last2 === 0) return rest ? s.length > pos : s.length === pos;
+      for (let i = 1; i < last2; i += 1) {
         const at = s.indexOf(literals[i], pos);
         if (at < 0) return false;
         pos = at + literals[i].length;
       }
       if (rest) {
-        const at = s.indexOf(literals[last], pos);
-        return at >= 0 && s.length > at + literals[last].length;
+        const at = s.indexOf(literals[last2], pos);
+        return at >= 0 && s.length > at + literals[last2].length;
       }
-      return s.length - literals[last].length >= pos && s.endsWith(literals[last]);
+      return s.length - literals[last2].length >= pos && s.endsWith(literals[last2]);
     }
   };
 }
@@ -8639,8 +8639,8 @@ function repeatedTests(doc) {
     for (const [stepKey, steps] of inJob) {
       const runs = [];
       for (const o of steps) {
-        const last = runs[runs.length - 1];
-        if (last && o.index === last[last.length - 1].index + 1) last.push(o);
+        const last2 = runs[runs.length - 1];
+        if (last2 && o.index === last2[last2.length - 1].index + 1) last2.push(o);
         else runs.push([o]);
       }
       for (const run2 of runs) {
@@ -9186,8 +9186,8 @@ function untrustedExpressions(script, { taintedEnv = /* @__PURE__ */ new Set() }
 }
 function envNameFor(field) {
   const parts = String(field).replace(/\[[^\]]*\]/g, "").split(".").filter((p) => p && p !== "*" && !/^\d+$/.test(p));
-  const last = parts.slice(-2).join("_").replace(/^pull_request_/, "PR_").replace(/^github_/, "");
-  const name = last.replace(/[^A-Za-z0-9]+/g, "_").replace(/^_+|_+$/g, "").toUpperCase();
+  const last2 = parts.slice(-2).join("_").replace(/^pull_request_/, "PR_").replace(/^github_/, "");
+  const name = last2.replace(/[^A-Za-z0-9]+/g, "_").replace(/^_+|_+$/g, "").toUpperCase();
   return /^[A-Z_]/.test(name) ? name : `VALUE${name ? `_${name}` : ""}`;
 }
 function shellLang(shell, runsOn) {
@@ -9382,6 +9382,7 @@ var NAME = /^[A-Za-z0-9_.-]+$/;
 var MAX_PATCH_BYTES = 512 * 1024;
 var MAX_PATCH_ALIASES = 1e3;
 var READ = { logLevel: "error", uniqueKeys: false };
+var VALUE = { maxAliasCount: -1 };
 function cancelBlock(unit) {
   const pad = " ".repeat(unit);
   return ["concurrency:", `${pad}group: ${CANCEL_GROUP}`, `${pad}cancel-in-progress: true`];
@@ -9434,10 +9435,10 @@ function editsPatch(path, text, edits) {
   const sorted = ordered(edits, lines.length);
   const hunks = [];
   for (const e of sorted) {
-    const last = hunks[hunks.length - 1];
-    if (last && e.at - last.end <= 2 * CONTEXT) {
-      last.edits.push(e);
-      last.end = e.at + e.remove;
+    const last2 = hunks[hunks.length - 1];
+    if (last2 && e.at - last2.end <= 2 * CONTEXT) {
+      last2.edits.push(e);
+      last2.end = e.at + e.remove;
     } else hunks.push({ edits: [e], end: e.at + e.remove });
   }
   const out = [`diff --git a/${path} b/${path}`, `--- a/${path}`, `+++ b/${path}`];
@@ -9505,31 +9506,49 @@ function documentOf(text) {
   if (aliases > MAX_PATCH_ALIASES) return { refused: `the file has more than ${MAX_PATCH_ALIASES} YAML aliases, too many to plan a patch for` };
   return { doc };
 }
+var last = { text: null, read: null };
+function sourceOf(text) {
+  if (last.text === text) return last.read;
+  const read = (() => {
+    const { doc, refused } = documentOf(text);
+    if (refused) return { refused };
+    let js;
+    try {
+      js = doc.toJS(VALUE);
+    } catch {
+      return { refused: "the file does not read as a workflow (an alias that resolves to nothing, or to itself)" };
+    }
+    try {
+      unshared(js);
+    } catch {
+      return { refused: "the file's YAML aliases repeat a value at too many places, or inside itself, to check a patch against" };
+    }
+    return { doc, js };
+  })();
+  last = { text, read };
+  return read;
+}
 function readable(path, text) {
   const no = (refused2) => ({ refused: refused2 });
   if (!PLAIN_PATH.test(String(path)) || String(path).split("/").some((s) => s === "." || s === "..")) return no("the file's name has characters a patch header cannot carry as they are");
   if (typeof text !== "string" || !text.trim()) return no("the workflow file was not read");
   if (Buffer.byteLength(text, "utf8") > MAX_PATCH_BYTES) return no(`the file is longer than ${MAX_PATCH_BYTES / 1024} KB, too long to plan a patch for`);
-  const { doc, refused } = documentOf(text);
+  const { doc, js, refused } = sourceOf(text);
   if (refused) return no(refused);
   const top = doc.contents;
   if (!(0, import_yaml2.isMap)(top) || top.flow) return no("the top level is not a block mapping");
-  let js;
-  try {
-    js = doc.toJS();
-  } catch {
-    return no("the file does not read as a workflow (an alias that resolves to nothing, or too many aliases)");
-  }
   return { doc, top, js };
 }
 var keyOf = (pair) => (0, import_yaml2.isScalar)(pair.key) ? pair.key.value : void 0;
 var pairOf = (map, name) => (0, import_yaml2.isMap)(map) ? map.items.find((p) => keyOf(p) === name) : void 0;
-function unshared(v, above = /* @__PURE__ */ new Set()) {
+function unshared(v, budget = { left: MAX_PATCH_BYTES }, above = /* @__PURE__ */ new Set()) {
+  budget.left -= 1;
+  if (budget.left < 0) throw new Error("more values than a file writes out");
   if (v === null || typeof v !== "object") return v;
   const plain2 = Array.isArray(v) || [Object.prototype, null].includes(Object.getPrototypeOf(v));
   if (!plain2 || above.has(v)) throw new Error("not a plain value");
   above.add(v);
-  const out = Array.isArray(v) ? v.map((x) => unshared(x, above)) : Object.fromEntries(Object.entries(v).map(([k, x]) => [k, unshared(x, above)]));
+  const out = Array.isArray(v) ? v.map((x) => unshared(x, budget, above)) : Object.fromEntries(Object.entries(v).map(([k, x]) => [k, unshared(x, budget, above)]));
   above.delete(v);
   return out;
 }
@@ -9544,11 +9563,11 @@ function setAt(js, path, value) {
 }
 function patched(text, plans) {
   try {
-    const want = unshared(documentOf(text).doc.toJS());
+    const want = unshared(sourceOf(text).js);
     for (const p of plans) p.apply(want);
     const after = applyEdits(text, plans.flatMap((p) => p.edits));
     const again = documentOf(after).doc;
-    return again && isDeepStrictEqual(again.toJS(), want) ? after : null;
+    return again && isDeepStrictEqual(again.toJS(VALUE), want) ? after : null;
   } catch {
     return null;
   }
@@ -9710,20 +9729,21 @@ function pinPlan(text, { doc, top }, { pins = /* @__PURE__ */ new Map(), self = 
     const target = uses === null ? null : pinTarget(uses, { self, call: s.call });
     if (target && !leftUses.has(uses)) leave(uses, target.reason || "written through a YAML alias: pin the value where its anchor is");
   }
-  const rest = (after) => {
-    for (const u of scanWorkflow(after).unpinned) {
-      if (!leftUses.has(u.uses)) leave(u.uses, "not reached by the patch (outside a job's steps)");
-    }
-    return { pinned: [...pinned.values()], references: edits.length, left: [...left.values()] };
-  };
-  if (!edits.length) {
-    const meta = rest(text);
-    return { refused: meta.left.length ? "no reference in this file is one the patch can pin" : "no unpinned reference found where the patch looks (a job's uses, or a step's)", ...meta };
+  const editedAt = /* @__PURE__ */ new Map();
+  for (const x of sites) {
+    if (edited.has(x.node)) editedAt.set(usesOf(x), (editedAt.get(usesOf(x)) || 0) + 1);
   }
+  const scanned = /* @__PURE__ */ new Map();
+  for (const u of scanWorkflow(text).unpinned) scanned.set(u.uses, (scanned.get(u.uses) || 0) + 1);
+  for (const [uses, count] of scanned) {
+    if (!leftUses.has(uses) && count > (editedAt.get(uses) || 0)) leave(uses, "not reached by the patch (outside a job's steps)");
+  }
+  const meta = { pinned: [...pinned.values()], references: edits.length, left: [...left.values()] };
+  if (!edits.length) return { refused: meta.left.length ? "no reference in this file is one the patch can pin" : "no unpinned reference found where the patch looks (a job's uses, or a step's)", ...meta };
   const changes = sites.filter((x) => edited.has(x.node)).map((x) => ({ path: x.path, value: edited.get(x.node) }));
   return { edits, apply: (js) => {
     for (const c of changes) setAt(js, c.path, c.value);
-  }, finish: rest };
+  }, ...meta };
 }
 function timeoutPlan(text, { top }, { jobs = [] } = {}) {
   const { lines } = linesOf(text);
@@ -9787,11 +9807,9 @@ function planFix(kind, path, text, opts = {}) {
   try {
     const file = readable(path, text);
     if (file.refused) return { path, refused: file.refused };
-    const { finish, ...plan2 } = PLANS[kind](text, file, opts);
+    const plan2 = PLANS[kind](text, file, opts);
     if (plan2.refused) return { path, ...plan2 };
-    const after = patched(text, [plan2]);
-    if (after === null) return { path, refused: UNCHECKED };
-    return { path, ...plan2, ...finish ? finish(after) : {} };
+    return patched(text, [plan2]) === null ? { path, refused: UNCHECKED } : { path, ...plan2 };
   } catch {
     return { path, refused: "the patch could not be built from this file; left for a hand edit" };
   }
@@ -11350,15 +11368,16 @@ function patchesFor(findings, workflows, files = /* @__PURE__ */ new Map(), { sc
   const nameOf = new Map(workflows.filter((w) => w.path).map((w) => [w.path, w.workflow]));
   const textOf = (path) => scanFiles.has(path) ? scanFiles.get(path) : files.get(path);
   const plans = [];
+  const ask = (workflow, what, path, make) => plans.push({ workflow, what, path, make, plan: null });
   const seen = /* @__PURE__ */ new Set();
   const once = (kind, path) => !seen.has(`${kind}\0${path}`) && Boolean(seen.add(`${kind}\0${path}`));
   for (const f of findings) {
     if (f.what === "outdated runs keep going") {
       const w = byName.get(f.workflow);
-      if (w && w.path && once("cancel", w.path)) plans.push({ workflow: f.workflow, what: f.what, plan: planFix("cancel", w.path, textOf(w.path)) });
+      if (w && w.path && once("cancel", w.path)) ask(f.workflow, f.what, w.path, () => planFix("cancel", w.path, textOf(w.path)));
     } else if (f.what === "actions not pinned to a commit" && pins) {
       for (const [path, text] of scanFiles) {
-        if (scanWorkflow(text).unpinned.length && once("pins", path)) plans.push({ workflow: nameOf.get(path) || path, what: f.what, plan: planFix("pins", path, text, { pins, self: repo }) });
+        if (scanWorkflow(text).unpinned.length && once("pins", path)) ask(nameOf.get(path) || path, f.what, path, () => planFix("pins", path, text, { pins, self: repo }));
       }
     } else if (f.what === "jobs without a working timeout") {
       const byPath = /* @__PURE__ */ new Map();
@@ -11375,15 +11394,17 @@ function patchesFor(findings, workflows, files = /* @__PURE__ */ new Map(), { sc
       for (const [path, file] of byPath) {
         if (!once("timeouts", path)) continue;
         const skip = (j) => j.inRuns < T.thinSample ? { skip: `it ran in only ${j.inRuns} of the sampled runs, too few to set a limit from (--per-workflow times more runs)` } : {};
-        const plan2 = file.thin !== null ? { path, refused: `timed from only ${file.thin} successful run${file.thin === 1 ? "" : "s"}, too few to set a limit from (a longer window, --days, reads more)`, jobs: [], left: [] } : planFix("timeouts", path, textOf(path), { jobs: [...file.jobs.values()].map((j) => ({ id: j.id, minutes: j.minutes, ...skip(j) })) });
-        plans.push({ workflow: file.workflow, what: f.what, plan: plan2 });
+        ask(file.workflow, f.what, path, () => file.thin !== null ? { path, refused: `timed from only ${file.thin} successful run${file.thin === 1 ? "" : "s"}, too few to set a limit from (a longer window, --days, reads more)`, jobs: [], left: [] } : planFix("timeouts", path, textOf(path), { jobs: [...file.jobs.values()].map((j) => ({ id: j.id, minutes: j.minutes, ...skip(j) })) }));
       }
     }
   }
+  const byFile = /* @__PURE__ */ new Map();
+  for (const p of plans) byFile.set(p.path, [...byFile.get(p.path) || [], p]);
   const patches = [];
-  const paths = [...new Set(plans.filter((p) => !p.plan.refused).map((p) => p.plan.path))];
-  for (const path of paths) {
-    const mine = plans.filter((p) => !p.plan.refused && p.plan.path === path);
+  for (const [path, asked] of byFile) {
+    for (const p of asked) p.plan = p.make();
+    const mine = asked.filter((p) => !p.plan.refused);
+    if (!mine.length) continue;
     const { patch, dropped } = filePatch(path, textOf(path), mine.map((p) => p.plan));
     for (const p of mine) if (dropped.includes(p.plan)) p.plan = { path, refused: "it could not be combined with the other patches to this file; left for a hand edit" };
     if (patch) patches.push(patch);

@@ -37,6 +37,12 @@ export const MAX_PATCH_ALIASES = 1000;
 // it, which is minutes for a file of a few hundred kilobytes of keys; documentOf makes the same
 // check in one pass.
 const READ = { logLevel: 'error', uniqueKeys: false };
+// How a document becomes a value here. The parser's guard against aliases that expand without end
+// is off: to apply it, the parser walks the whole document once for an alias inside an anchored
+// list, seconds for a file of a few hundred of them. The value it gives shares one object among
+// the places that repeat it, so it costs nothing to build; what is done with it here is bounded by
+// `unshared`, which stops at what a file can write out.
+const VALUE = { maxAliasCount: -1 };
 
 /** The block, indented by `unit` spaces, as lines. */
 function cancelBlock(unit) {
@@ -193,9 +199,33 @@ function documentOf(text) {
   return { doc };
 }
 
+// The last text read and what it gave: the plans for one file (three kinds, then their
+// combinations) each start from the file, and it is parsed once for all of them.
+let last = { text: null, read: null };
+
+/**
+ * The text as a document and its value, { doc, js }, or { refused } with the reason: none that
+ * documentOf gives; an alias that names no anchor (`jobs: *missing`) or reaches itself, which
+ * parses with no error and fails to convert; or aliases that repeat a value at more places than
+ * `unshared` copies, so there is nothing to check a patch against.
+ */
+function sourceOf(text) {
+  if (last.text === text) return last.read;
+  const read = (() => {
+    const { doc, refused } = documentOf(text);
+    if (refused) return { refused };
+    let js;
+    try { js = doc.toJS(VALUE); } catch { return { refused: 'the file does not read as a workflow (an alias that resolves to nothing, or to itself)' }; }
+    try { unshared(js); } catch { return { refused: 'the file\'s YAML aliases repeat a value at too many places, or inside itself, to check a patch against' }; }
+    return { doc, js };
+  })();
+  last = { text, read };
+  return read;
+}
+
 /**
  * The file as the patches read it: { doc, top, js }, or { refused } with the reason for a file no
- * patch is written for: one that was not read, is longer than MAX_PATCH_BYTES, is none documentOf
+ * patch is written for: one that was not read, is longer than MAX_PATCH_BYTES, is none sourceOf
  * gives, is not a block mapping at the top, or has a name a diff header cannot carry as it is.
  */
 function readable(path, text) {
@@ -203,14 +233,10 @@ function readable(path, text) {
   if (!PLAIN_PATH.test(String(path)) || String(path).split('/').some((s) => s === '.' || s === '..')) return no('the file\'s name has characters a patch header cannot carry as they are');
   if (typeof text !== 'string' || !text.trim()) return no('the workflow file was not read');
   if (Buffer.byteLength(text, 'utf8') > MAX_PATCH_BYTES) return no(`the file is longer than ${MAX_PATCH_BYTES / 1024} KB, too long to plan a patch for`);
-  const { doc, refused } = documentOf(text);
+  const { doc, js, refused } = sourceOf(text);
   if (refused) return no(refused);
   const top = doc.contents;
   if (!isMap(top) || top.flow) return no('the top level is not a block mapping');
-  // A document can parse with no error and still fail to convert: an alias that names no anchor
-  // (`jobs: *missing`), or more alias expansion than the parser allows.
-  let js;
-  try { js = doc.toJS(); } catch { return no('the file does not read as a workflow (an alias that resolves to nothing, or too many aliases)'); }
   return { doc, top, js };
 }
 
@@ -219,15 +245,19 @@ const pairOf = (map, name) => (isMap(map) ? map.items.find((p) => keyOf(p) === n
 
 /**
  * A copy of a parsed value in which nothing is shared: an alias gives one object at two places, and
- * a change meant for one must not show at the other. Throws on a value that holds itself, and on
- * anything but plain objects, arrays and scalars.
+ * a change meant for one must not show at the other. The copy holds at most MAX_PATCH_BYTES values,
+ * as many as a file of that length can write out: a list of aliases to a list of aliases repeats
+ * one value at a number of places that doubles with each level, in a file of a few lines. Throws
+ * past that, on a value that holds itself, and on anything but plain objects, arrays and scalars.
  */
-function unshared(v, above = new Set()) {
+function unshared(v, budget = { left: MAX_PATCH_BYTES }, above = new Set()) {
+  budget.left -= 1;
+  if (budget.left < 0) throw new Error('more values than a file writes out');
   if (v === null || typeof v !== 'object') return v;
   const plain = Array.isArray(v) || [Object.prototype, null].includes(Object.getPrototypeOf(v));
   if (!plain || above.has(v)) throw new Error('not a plain value');
   above.add(v);
-  const out = Array.isArray(v) ? v.map((x) => unshared(x, above)) : Object.fromEntries(Object.entries(v).map(([k, x]) => [k, unshared(x, above)]));
+  const out = Array.isArray(v) ? v.map((x) => unshared(x, budget, above)) : Object.fromEntries(Object.entries(v).map(([k, x]) => [k, unshared(x, budget, above)]));
   above.delete(v);
   return out;
 }
@@ -254,11 +284,12 @@ function setAt(js, path, value) {
  */
 function patched(text, plans) {
   try {
-    const want = unshared(documentOf(text).doc.toJS());
+    const want = unshared(sourceOf(text).js);
     for (const p of plans) p.apply(want);
     const after = applyEdits(text, plans.flatMap((p) => p.edits));
     const again = documentOf(after).doc;
-    return again && isDeepStrictEqual(again.toJS(), want) ? after : null;
+    // The comparison goes through `want`, a copy of bounded size, and stops at the first difference.
+    return again && isDeepStrictEqual(again.toJS(VALUE), want) ? after : null;
   } catch {
     return null;
   }
@@ -449,20 +480,23 @@ function pinPlan(text, { doc, top }, { pins = new Map(), self = null } = {}) {
     const target = uses === null ? null : pinTarget(uses, { self, call: s.call });
     if (target && !leftUses.has(uses)) leave(uses, target.reason || 'written through a YAML alias: pin the value where its anchor is');
   }
-  // What the file, as `after` has it, still references unpinned, with a reason for each the walk gave none.
-  const rest = (after) => {
-    for (const u of scanWorkflow(after).unpinned) {
-      if (!leftUses.has(u.uses)) leave(u.uses, 'not reached by the patch (outside a job\'s steps)');
-    }
-    return { pinned: [...pinned.values()], references: edits.length, left: [...left.values()] };
-  };
-  if (!edits.length) {
-    const meta = rest(text);
-    return { refused: meta.left.length ? 'no reference in this file is one the patch can pin' : 'no unpinned reference found where the patch looks (a job\'s uses, or a step\'s)', ...meta };
+  // What the scan found unpinned and the walk above did not account for (a reference in a place
+  // the walk does not read) is named too: a reference is accounted for when a reason is given for
+  // it, or when every place the scan saw it is one the patch edits.
+  const editedAt = new Map();
+  for (const x of sites) {
+    if (edited.has(x.node)) editedAt.set(usesOf(x), (editedAt.get(usesOf(x)) || 0) + 1);
   }
+  const scanned = new Map();
+  for (const u of scanWorkflow(text).unpinned) scanned.set(u.uses, (scanned.get(u.uses) || 0) + 1);
+  for (const [uses, count] of scanned) {
+    if (!leftUses.has(uses) && count > (editedAt.get(uses) || 0)) leave(uses, 'not reached by the patch (outside a job\'s steps)');
+  }
+  const meta = { pinned: [...pinned.values()], references: edits.length, left: [...left.values()] };
+  if (!edits.length) return { refused: meta.left.length ? 'no reference in this file is one the patch can pin' : 'no unpinned reference found where the patch looks (a job\'s uses, or a step\'s)', ...meta };
   // Every place that reads an edited reference, the ones that repeat it through an alias included.
   const changes = sites.filter((x) => edited.has(x.node)).map((x) => ({ path: x.path, value: edited.get(x.node) }));
-  return { edits, apply: (js) => { for (const c of changes) setAt(js, c.path, c.value); }, finish: rest };
+  return { edits, apply: (js) => { for (const c of changes) setAt(js, c.path, c.value); }, ...meta };
 }
 
 /**
@@ -523,11 +557,9 @@ export function planFix(kind, path, text, opts = {}) {
   try {
     const file = readable(path, text);
     if (file.refused) return { path, refused: file.refused };
-    const { finish, ...plan } = PLANS[kind](text, file, opts);
+    const plan = PLANS[kind](text, file, opts);
     if (plan.refused) return { path, ...plan };
-    const after = patched(text, [plan]);
-    if (after === null) return { path, refused: UNCHECKED };
-    return { path, ...plan, ...(finish ? finish(after) : {}) };
+    return patched(text, [plan]) === null ? { path, refused: UNCHECKED } : { path, ...plan };
   } catch {
     return { path, refused: 'the patch could not be built from this file; left for a hand edit' };
   }

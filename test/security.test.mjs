@@ -223,6 +223,7 @@ test('the HTML report loads nothing from anywhere', () => {
   assert.doesNotMatch(page, /<link[^>]+href=|<script[^>]+src=|https?:\/\/fonts\.|@import|url\(\s*['"]?https?:/i);
 });
 
+import { parse } from 'yaml';
 import { MAX_PATCH_ALIASES, MAX_PATCH_BYTES, cancelOutdatedFix, pinFix, timeoutFix } from '../src/fix.mjs';
 import { parseWorkflow } from '../src/workflow.mjs';
 
@@ -306,4 +307,37 @@ test('planning a patch takes time that grows with the file, whatever the file ho
   const wide = `${head}      - run: make\n# ${'\u4e2d'.repeat(200000)}\n`;
   assert.ok(wide.length < MAX_PATCH_BYTES);
   assert.equal(cancelOutdatedFix(path, wide).refused, 'the file is longer than 512 KB, too long to plan a patch for');
+});
+
+test('aliases that repeat a value at a doubling number of places get no patch, and cost no memory', () => {
+  // Forty lines: each list holds the one before it twice, so the last repeats the first at 2^40
+  // places. The parser keeps one object for all of them; a copy that shares nothing would not fit
+  // in memory. The copy stops at what a file can write out, and the file is refused.
+  const nest = `x0: &x0 []\n${Array.from({ length: 40 }, (_, i) => `x${i + 1}: &x${i + 1} [*x${i}, *x${i}]\n`).join('')}`;
+  const file = `on: pull_request\n${nest}jobs:\n  test:\n    runs-on: ubuntu-latest\n    steps:\n      - uses: actions/checkout@v4\n      - run: make\n`;
+  const path = '.github/workflows/ci.yml';
+  const reason = 'the file\'s YAML aliases repeat a value at too many places, or inside itself, to check a patch against';
+  const t = process.hrtime.bigint();
+  assert.equal(pinFix(path, file, { pins: new Map([['actions/checkout@v4', { sha: 'a'.repeat(40) }]]) }).refused, reason);
+  assert.equal(cancelOutdatedFix(path, file).refused, reason);
+  assert.equal(timeoutFix(path, file, [{ id: 'test', minutes: 10 }]).refused, reason);
+  // The audit of such a file is whole: its findings stand and each patch says why there is none.
+  const timed = () => ({ ...job({ steps: [['Set up job', 0], ['Run tests', 237], ['Complete job', 0]], head: 1, tail: 2 }), name: 'test' });
+  const a = analyse('o/r', data({ workflows: [{ name: 'CI', runs: runs(10), jobsPerRun: [[timed()], [timed()], [timed()]], file }] }));
+  assert.ok(a.findings.some((f) => f.what === 'jobs without a working timeout'));
+  assert.ok(a.fixes.length > 0 && a.fixes.every((f) => f.refused === reason));
+  assert.equal(a.fix_patch, '');
+  assert.match(report(a), /Patch:\*\* none for/);
+  const ms = Number(process.hrtime.bigint() - t) / 1e6;
+  assert.ok(ms < 5000, `took ${ms.toFixed(0)} ms`);
+  // A value that holds itself is refused the same way.
+  assert.equal(cancelOutdatedFix(path, `on: pull_request\nloop: &l [*l]\njobs:\n  t:\n    runs-on: x\n    steps:\n      - run: make\n`).patch, undefined);
+  // A few levels of the same reuse fit, and the patch is written: also past the parser's own limit
+  // on alias expansion, which the planner does not apply (its copy is what is bounded).
+  const levels = (leaf, n) => `x0: &x0 ${leaf}\n${Array.from({ length: n }, (_, i) => `x${i + 1}: &x${i + 1} [*x${i}, *x${i}]\n`).join('')}`;
+  const rest = `jobs:\n  t:\n    runs-on: x\n    steps:\n      - run: make\n`;
+  assert.ok(cancelOutdatedFix(path, `on: pull_request\n${levels('[]', 2)}${rest}`).patch);
+  const past = `on: pull_request\n${levels('[a, b]', 8)}${rest}`;
+  assert.throws(() => parse(past), /Excessive alias count/);
+  assert.ok(cancelOutdatedFix(path, past).patch);
 });

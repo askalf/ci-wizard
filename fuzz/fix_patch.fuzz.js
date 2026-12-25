@@ -74,7 +74,9 @@ function applyUnified(text, patch) {
 // What no patch may touch: the workflow as a plain copy (an alias becomes a value of its own) with
 // the three things the patches set taken out. A patch that reaches anything else, a value an
 // anchor repeats in an `env` say, changes this.
-const QUIET = { logLevel: 'error' };
+// Read without the parser's limit on alias expansion: a patch is planned for a file past it, when
+// the copy below stays within what the planner itself copies.
+const QUIET = { logLevel: 'error', maxAliasCount: -1 };
 function untouched(text) {
   const js = JSON.parse(JSON.stringify(parse(text, QUIET) ?? null));
   if (!js || typeof js !== 'object' || Array.isArray(js)) return js;
