@@ -455,8 +455,8 @@ that runs on a clock, a dispatch or another workflow, the report shows no wait.
   chose that number, and tightening it is a change to review by hand. No patch for a workflow timed
   from fewer than 3 successful runs: one run is no measure of a job's slowest, and a longer window
   (`--days`) reads more. In a workflow timed from enough runs, a job that ran in fewer than 3 of
-  them (one behind an `if:` that seldom holds, such as a deploy) is left for the same reason;
-  `--per-workflow` times more runs. A job is also left, with the reason, when the file does not
+  them (one behind an `if:` that seldom holds, such as a deploy) is left for the same reason,
+  however many matrix legs it ran as; `--per-workflow` times more runs. A job is also left, with the reason, when the file does not
   write it as a block mapping (`job: { ... }`), writes it with a YAML anchor (a limit set there
   would reach every job that repeats it), or it has no `steps` key at the start of a line.
 
@@ -533,8 +533,11 @@ that runs on a clock, a dispatch or another workflow, the report shows no wait.
   as a tag, so a branch of the same name is never pinned in its place, and an annotated tag gives
   the commit it points to. Quotes around a reference stay; a comment that already names the tag is
   kept as it is, and any other comment follows the tag. Each file is checked to parse back to the
-  same workflow with only those references changed; a step written once behind an anchor is pinned
-  once, for every place that uses it. A reference is left, with the reason, when it names no tag
+  same workflow with only those references changed, against a copy of it in which no two places
+  share a value. A step or job written once behind an anchor is pinned once, for every job that
+  repeats it; a reference whose anchor is repeated anywhere else (as an `env` value, an action's
+  input) is left, because the pin would change that value too, and so is one read through an alias
+  whose anchor sits outside the jobs. A reference is left, with the reason, when it names no tag
   there (a branch, or a tag that is gone: pin the release it means); sits in a repository the token
   cannot read; is this repository's own reusable workflow (call it locally); is written inside a
   flow mapping (`- { uses: ... }`), where no comment can follow it, as a block scalar or with

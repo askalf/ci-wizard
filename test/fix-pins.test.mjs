@@ -163,6 +163,52 @@ const base = (files) => ({
   'repos/o/r/contents': [],
 });
 
+test('a pin never changes a value that is not a reference: an anchor repeated elsewhere is left', () => {
+  // The reference's own anchor, read again as an env value: pinning it would rewrite the env.
+  const scalar = 'on: push\njobs:\n  t:\n    runs-on: x\n    steps:\n      - uses: &tool org/tool@v1\n        env:\n          TOOL: *tool\n      - uses: org/other@v2\n';
+  const rs = holds(scalar, pinsOf({ 'org/tool@v1': A, 'org/other@v2': B }), { 'org/other@v2': `org/other@${B}` });
+  assert.equal(rs.references, 1);
+  assert.deepEqual(rs.left, [{ uses: 'org/tool@v1', reason: 'behind a YAML anchor that another value in the file repeats: the pin would change that value too' }]);
+  if (rs.after !== null) assert.equal(parse(rs.after).jobs.t.steps[0].env.TOOL, 'org/tool@v1');
+  // A whole step behind an anchor, read again as an action's input.
+  const step = 'on: push\njobs:\n  t:\n    runs-on: x\n    steps:\n      - &co\n        uses: org/tool@v1\n      - uses: org/other@v2\n        with:\n          config: *co\n';
+  const rt = holds(step, pinsOf({ 'org/tool@v1': A, 'org/other@v2': B }), { 'org/other@v2': `org/other@${B}` });
+  assert.deepEqual(rt.left.map((l) => l.uses), ['org/tool@v1']);
+  if (rt.after !== null) assert.equal(parse(rt.after).jobs.t.steps[1].with.config.uses, 'org/tool@v1');
+  // With nothing else to pin there is no patch, and the reference is named with the reason.
+  const only = pinFix(PATH, 'on: push\njobs:\n  t:\n    runs-on: x\n    steps:\n      - uses: &tool org/tool@v1\n        env:\n          TOOL: *tool\n', { pins: pinsOf({ 'org/tool@v1': A }) });
+  assert.equal(only.patch, undefined);
+  assert.match(only.left[0].reason, /another value in the file repeats/);
+});
+
+test('an anchor repeated only as a reference is pinned once for every place, and an alias to a value outside the jobs is named', () => {
+  // The scalar is anchored in one step and read by another job's step: both are references.
+  const shared = 'on: push\njobs:\n  a:\n    runs-on: x\n    steps:\n      - uses: &t org/tool@v1\n  b:\n    runs-on: x\n    steps:\n      - uses: *t\n';
+  const r = holds(shared, pinsOf({ 'org/tool@v1': A }), { 'org/tool@v1': `org/tool@${A}` });
+  assert.equal(r.references, 1);
+  assert.deepEqual(r.left, []);
+  if (r.after !== null) assert.equal(parse(r.after).jobs.b.steps[0].uses, `org/tool@${A}`);
+  // A whole job repeated by alias: its steps are pinned where they are written.
+  const job = 'on: push\njobs:\n  a: &j\n    runs-on: x\n    steps:\n      - uses: org/tool@v1\n  b: *j\n';
+  const rj = holds(job, pinsOf({ 'org/tool@v1': A }), { 'org/tool@v1': `org/tool@${A}` });
+  assert.deepEqual(rj.left, []);
+  // The value sits outside the jobs and a step reads it through an alias: no patch, and the
+  // reference is named instead of a refusal that names nothing.
+  const outside = 'on: push\nx-tool: &tool org/tool@v1\njobs:\n  t:\n    runs-on: x\n    steps:\n      - uses: *tool\n';
+  const ro = pinFix(PATH, outside, { pins: pinsOf({ 'org/tool@v1': A }) });
+  assert.equal(ro.patch, undefined);
+  assert.equal(ro.refused, 'no reference in this file is one the patch can pin');
+  assert.deepEqual(ro.left, [{ uses: 'org/tool@v1', reason: 'written through a YAML alias: pin the value where its anchor is' }]);
+});
+
+test('a job named __proto__ is patched as any other and reaches no shared prototype', () => {
+  const text = 'on: push\njobs:\n  __proto__:\n    runs-on: x\n    steps:\n      - uses: org/tool@v1\n';
+  const r = pinFix(PATH, text, { pins: pinsOf({ 'org/tool@v1': A }) });
+  assert.ok(r.patch, r.refused);
+  assert.equal(Object.hasOwn(Object.prototype, 'steps'), false);
+  assert.equal(({}).uses, undefined);
+});
+
 test('collect resolves each tag once, as a tag, only when asked, and keeps the reason for one it cannot', async () => {
   const files = {
     'ci.yml': wf('      - uses: actions/checkout@v4\n      - uses: actions/checkout/sub@v4\n      - uses: org/branch@main\n      - uses: org/private@v1\n      - uses: org/tool@releases/v1\n      - uses: org/odd@v1\n      - uses: org/down@v1\n'),

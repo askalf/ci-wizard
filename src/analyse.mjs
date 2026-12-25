@@ -83,7 +83,7 @@ export function timeJobs(sampledRuns, commands) {
   const t = {
     secondsByCategory: {}, workStepSeconds: new Map(), jobSecondsPerRun: [], queueWaits: [], tails: [], heads: [],
     jobLengths: [], stepsPerJob: [], hostedJobs: 0, jobCount: 0, sawCacheStep: false, billedPerRun: [], jobDurations: new Map(),
-    jobHosted: new Map(), stepSeconds: new Map(), stepRunTotals: new Map(),
+    jobHosted: new Map(), jobSampledIn: new Map(), stepSeconds: new Map(), stepRunTotals: new Map(),
   };
   for (const [r, jobs] of sampledRuns.entries()) {
     let runSeconds = 0;
@@ -94,6 +94,10 @@ export function timeJobs(sampledRuns, commands) {
       const jobName = String(job.name || '');
       if (!t.jobDurations.has(jobName)) t.jobDurations.set(jobName, []);
       t.jobDurations.get(jobName).push(length);
+      // Which sampled runs held the job: a matrix is several API jobs in one run, so the count of
+      // its executions says nothing about how many runs it was seen in.
+      if (!t.jobSampledIn.has(jobName)) t.jobSampledIn.set(jobName, new Set());
+      t.jobSampledIn.get(jobName).add(r);
       // Each job's own runner: a workflow can mix GitHub's standard runners with larger or
       // self-hosted ones, and what a job's hung run would bill depends on its own.
       t.jobHosted.set(jobName, (t.jobHosted.get(jobName) || 0) + (ranOnGitHubHosted(job) ? 1 : 0));
@@ -360,8 +364,9 @@ export function measureWorkflow(workflowName, workflowRuns, sampledRuns, fileTex
     billed_minutes_week: round(weekFactor * weekBilled, 1),
     cost_by_outcome: costByOutcome,
     // hosted_runs: how many of the job's sampled runs were on GitHub's standard hosted runners, as a
-    // count, so a majority is decided exactly.
-    job_durations: Object.fromEntries([...timing.jobDurations].map(([k, v]) => [k, { runs: v.length, max_s: Math.max(...v), median_s: median(v), hosted_runs: timing.jobHosted.get(k) || 0 }])),
+    // count, so a majority is decided exactly. sampled_in: the sampled runs that held the job, by
+    // their place among them (0 is the newest).
+    job_durations: Object.fromEntries([...timing.jobDurations].map(([k, v]) => [k, { runs: v.length, max_s: Math.max(...v), median_s: median(v), hosted_runs: timing.jobHosted.get(k) || 0, sampled_in: [...(timing.jobSampledIn.get(k) || [])].sort((a, b) => a - b) }])),
     jobs_sampled: timing.jobCount,
     waited_on: waitedOn,
     wait_p50: pct(timing.queueWaits, 0.5),
@@ -760,6 +765,9 @@ export function workflowFindings(w, { lockKey, hasLock, lockfiles = [], defaultB
     if (!runs.length) continue;
     const maxS = Math.max(...runs.map((n) => durations[n].max_s));
     const sampled = sum(runs.map((n) => durations[n].runs));
+    // How many sampled runs held the job, whatever its legs: three legs of a matrix in one run are
+    // one run's evidence. The patch sets a limit only from enough of them.
+    const inRuns = new Set(runs.flatMap((n) => durations[n].sampled_in || [])).size;
     const suggest = Math.max(T.timeoutFloorMin, Math.ceil((T.timeoutFactor * maxS) / 60 / 5) * 5);
     // Only a limit below the one the job already has is a fix: GitHub stops a job at 360 minutes
     // anyway, so a long job whose safe margin reaches that has nothing to tighten.
@@ -771,7 +779,7 @@ export function workflowFindings(w, { lockKey, hasLock, lockfiles = [], defaultB
     // taken as billed.
     const hostedRuns = sum(runs.map((n) => durations[n].hosted_runs ?? (w.hosted_share >= 0.5 ? durations[n].runs : 0)));
     const billed = 2 * hostedRuns > sampled && isPublic !== true;
-    if (t.isDefault || t.minutes > T.timeoutLoose * Math.max(maxS / 60, 1)) loose.push({ ...t, maxS, sampled, suggest, billed });
+    if (t.isDefault || t.minutes > T.timeoutLoose * Math.max(maxS / 60, 1)) loose.push({ ...t, maxS, sampled, inRuns, suggest, billed });
   }
   if (loose.length) {
     // The parts are kept so groupFindings can merge this finding across workflows into one.
@@ -1014,8 +1022,9 @@ export function groupFindings(F) {
  * - "actions not pinned to a commit": each tag moved to the commit it names, for every scanned file
  *   that has one, only when the audit resolved the tags (`pins`, collect's `pins: true`);
  * - "jobs without a working timeout": the limit the finding suggests on each of its jobs. A workflow
- *   timed from too few runs gets none, and in any workflow a job timed from too few of its own runs
- *   (one behind an `if:` that seldom holds) is left: one run is no measure of a job's slowest.
+ *   timed from too few runs gets none, and in any workflow a job that too few of the sampled runs
+ *   held (one behind an `if:` that seldom holds, however many matrix legs it has) is left: one run
+ *   is no measure of a job's slowest.
  * `findings` are the grouped findings (the timeout finding still holds its parts). Returns
  * { fixes, patch }: fixes are { workflow, what, path, patch, ... } or { workflow, what, path,
  * refused, ... }, each patch standing on its own; `patch` is one diff per file holding every fix
@@ -1040,7 +1049,8 @@ export function patchesFor(findings, workflows, files = new Map(), { scanFiles =
     } else if (f.what === 'jobs without a working timeout') {
       // A file's jobs come from every workflow timed from it (two workflows can share one path
       // when a file was removed and added again inside the window): a job named twice takes the
-      // longer limit, and is thin when either timing is.
+      // longer limit, and is thin when either timing is. A job is thin by the sampled runs that
+      // held it, not by its executions: a matrix of three legs that ran once was seen once.
       const byPath = new Map();
       for (const part of f.parts || []) {
         if (!part.path) continue;
@@ -1049,13 +1059,12 @@ export function patchesFor(findings, workflows, files = new Map(), { scanFiles =
         if (part.thin !== null && part.thin !== undefined) file.thin = file.thin === null ? part.thin : Math.min(file.thin, part.thin);
         for (const t of part.loose) {
           const had = file.jobs.get(t.id);
-          file.jobs.set(t.id, { id: t.id, minutes: Math.max(t.suggest, had ? had.minutes : 0), sampled: Math.min(t.sampled, had ? had.sampled : Infinity) });
+          file.jobs.set(t.id, { id: t.id, minutes: Math.max(t.suggest, had ? had.minutes : 0), inRuns: Math.min(t.inRuns ?? 0, had ? had.inRuns : Infinity) });
         }
       }
       for (const [path, file] of byPath) {
         if (!once('timeouts', path)) continue;
-        const times = (n) => (n === 1 ? 'once' : n === 2 ? 'twice' : `${n} times`);
-        const skip = (j) => (j.sampled < T.thinSample ? { skip: `timed only ${times(j.sampled)} in the sampled runs, too few to set a limit from (--per-workflow times more runs)` } : {});
+        const skip = (j) => (j.inRuns < T.thinSample ? { skip: `it ran in only ${j.inRuns} of the sampled runs, too few to set a limit from (--per-workflow times more runs)` } : {});
         const plan = file.thin !== null
           ? { path, refused: `timed from only ${file.thin} successful run${file.thin === 1 ? '' : 's'}, too few to set a limit from (a longer window, --days, reads more)`, jobs: [], left: [] }
           : planFix('timeouts', path, textOf(path), { jobs: [...file.jobs.values()].map((j) => ({ id: j.id, minutes: j.minutes, ...skip(j) })) });

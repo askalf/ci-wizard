@@ -1,0 +1,18 @@
+on: pull_request
+jobs:
+  a: &job
+    runs-on: x
+    steps:
+      - uses: &tool org/tool@v1
+        env:
+          TOOL: *tool
+      - &co
+        uses: actions/checkout@v5
+  b: *job
+  c:
+    runs-on: x
+    steps:
+      - *co
+      - uses: org/other@v2
+        with:
+          step: *co

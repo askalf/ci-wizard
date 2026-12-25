@@ -14,13 +14,14 @@ written as one diff, so `git apply` takes the whole file at once.
   is read as a tag, so a branch of the same name is never pinned in its place. A reference the
   patch cannot pin safely is left and named with the reason: a branch, a repository the token
   cannot read, a reference inside a flow mapping (`- { uses: ... }`) where no comment can follow
-  it, this repository's own reusable workflow. The tags are the audit's last reads, so a stop at
-  the rate-limit reserve leaves the rest unresolved and costs the report nothing.
+  it, this repository's own reusable workflow, a reference whose YAML anchor another value in the
+  file repeats (the pin would change that value too). The tags are the audit's last reads, so a
+  stop at the rate-limit reserve leaves the rest unresolved and costs the report nothing.
 - **jobs without a working timeout:** `timeout-minutes` at the limit the finding suggests, on a
   line before the job's `steps`, for each job that has none. A job with a loose limit keeps it for
   a hand edit. A workflow timed from fewer than 3 successful runs gets no patch, and a job that
-  ran in fewer than 3 of the sampled runs (a deploy behind an `if:`) is left: one run is no measure
-  of a job's slowest. A job written with a YAML anchor is left too, since a limit set on it would
+  ran in fewer than 3 of the sampled runs (a deploy behind an `if:`, however many matrix legs it
+  has) is left: one run is no measure of a job's slowest. A job written with a YAML anchor is left too, since a limit set on it would
   reach every job that repeats it.
 - **outdated runs keep going:** the concurrency group, as in 0.5.0.
 - The JSON report has `fix_patch`, the diff `--fix` writes. `fixes` still lists each finding's

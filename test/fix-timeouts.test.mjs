@@ -171,7 +171,24 @@ test('a job the audit timed too few times is left, in a workflow timed from enou
   const fx = a.fixes.find((f) => f.what === 'jobs without a working timeout');
   assert.deepEqual(fx.jobs.map((j) => j.job), ['test']);
   assert.deepEqual(fx.left.map((l) => l.job), ['deploy']);
-  assert.match(fx.left[0].reason, /timed only once in the sampled runs, too few to set a limit from/);
+  assert.match(fx.left[0].reason, /it ran in only 1 of the sampled runs, too few to set a limit from/);
   assert.deepEqual(a.fix_patch.split('\n').filter((l) => l.startsWith('+') && !l.startsWith('+++')), ['+    timeout-minutes: 15']);
-  assert.match(report(a), /Left for a hand edit: deploy in `\.github\/workflows\/ci\.yml` \(timed only once/);
+  assert.match(report(a), /Left for a hand edit: deploy in `\.github\/workflows\/ci\.yml` \(it ran in only 1 of the sampled runs/);
+});
+
+test('a matrix that ran in one sampled run is one run of evidence, whatever its legs', () => {
+  // Three sampled runs: test ran in each; the deploy matrix ran once, as three legs.
+  const file = ['on: push', 'jobs:', '  test:', '    runs-on: ubuntu-latest', '    steps:', '      - run: make', '  deploy:', "    if: github.ref == 'refs/heads/main'", '    strategy:', '      matrix:', '        region: [eu, us, ap]', '    runs-on: ubuntu-latest', '    steps:', '      - run: make deploy', ''].join('\n');
+  const legs = ['eu', 'us', 'ap'].map((r) => timed(120, `deploy (${r})`));
+  const a = analyse('o/r', data({ workflows: [{ name: 'CI', runs: runs(10), jobsPerRun: [[timed(240), ...legs], [timed(200)], [timed(220)]], file }] }));
+  // The advice counts the three executions it measured; the patch counts the one run.
+  assert.match(a.findings.find((f) => f.what === 'jobs without a working timeout').evidence, /deploy \(no timeout-minutes, so GitHub's 360; longest of 3 sampled runs/);
+  assert.deepEqual(a.workflows[0].job_durations['deploy (eu)'].sampled_in, [0]);
+  assert.deepEqual(a.workflows[0].job_durations.test.sampled_in, [0, 1, 2]);
+  const fx = a.fixes.find((f) => f.what === 'jobs without a working timeout');
+  assert.deepEqual(fx.jobs.map((j) => j.job), ['test']);
+  assert.deepEqual(fx.left, [{ job: 'deploy', reason: 'it ran in only 1 of the sampled runs, too few to set a limit from (--per-workflow times more runs)' }]);
+  // The same matrix in all three runs is three runs of evidence, and gets its limit.
+  const all = analyse('o/r', data({ workflows: [{ name: 'CI', runs: runs(10), jobsPerRun: [[timed(240), ...legs], [timed(200), ...legs], [timed(220), ...legs]], file }] }));
+  assert.deepEqual(all.fixes.find((f) => f.what === 'jobs without a working timeout').jobs.map((j) => j.job), ['test', 'deploy']);
 });

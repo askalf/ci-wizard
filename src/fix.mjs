@@ -3,10 +3,12 @@
 // move. Three findings have one: a concurrency group for outdated runs, a commit SHA for each action
 // pinned to a tag, and a timeout for each job that has none. Every patch is checked before
 // it is offered: the patched file must parse back to the workflow it was with exactly the intended
-// change, and the patches to one file are checked again together. Where a file, a reference or a
-// job is not one this can patch safely, the reason is given instead.
+// change, and the patches to one file are checked again together. The intended change is made on a
+// copy of the parsed value that shares nothing, so an edit that reaches a second place through a
+// YAML alias does not pass. Where a file, a reference or a job is not one this can patch safely,
+// the reason is given instead.
 import { isDeepStrictEqual } from 'node:util';
-import { isMap, isScalar, isSeq, parseAllDocuments, parseDocument } from 'yaml';
+import { isAlias, isMap, isScalar, isSeq, parseAllDocuments, parseDocument, visit } from 'yaml';
 import { CANCEL_GROUP } from './advice.mjs';
 import { parseUses, scanWorkflow } from './scans.mjs';
 import { triggersOf } from './workflow.mjs';
@@ -157,18 +159,47 @@ const keyOf = (pair) => (isScalar(pair.key) ? pair.key.value : undefined);
 const pairOf = (map, name) => (isMap(map) ? map.items.find((p) => keyOf(p) === name) : undefined);
 
 /**
+ * A copy of a parsed value in which nothing is shared: an alias gives one object at two places, and
+ * a change meant for one must not show at the other. Throws on a value that holds itself, and on
+ * anything but plain objects, arrays and scalars.
+ */
+function unshared(v, above = new Set()) {
+  if (v === null || typeof v !== 'object') return v;
+  const plain = Array.isArray(v) || [Object.prototype, null].includes(Object.getPrototypeOf(v));
+  if (!plain || above.has(v)) throw new Error('not a plain value');
+  above.add(v);
+  const out = Array.isArray(v) ? v.map((x) => unshared(x, above)) : Object.fromEntries(Object.entries(v).map(([k, x]) => [k, unshared(x, above)]));
+  above.delete(v);
+  return out;
+}
+
+/** Sets the value at `path` (keys and indexes) of a parsed value; throws where the path does not lead. */
+function setAt(js, path, value) {
+  let at = js;
+  for (const k of path.slice(0, -1)) {
+    // Own keys only: a job named __proto__ must not lead to the prototype every object shares.
+    if (at === null || typeof at !== 'object' || !Object.hasOwn(at, k)) throw new Error('no such path');
+    at = at[k];
+  }
+  if (at === null || typeof at !== 'object') throw new Error('no such path');
+  at[path[path.length - 1]] = value;
+}
+
+/**
  * `text` with the plans' edits, when it reads as the workflow with exactly their changes: each
- * plan's `apply` makes its change on a fresh parse of the file, and the patched text must parse to
- * the same value. Null otherwise. Both sides are read as documents, which keep a parser warning
- * (an unknown tag, quoted with the file's own line) to themselves where `parse` would print it.
+ * plan's `apply` makes its change on the file's parsed value, copied so that no two places share an
+ * object, and the patched text must parse to the same value. An edit to an anchored value changes
+ * every place that repeats it; a plan that names only one of them does not pass. Null otherwise.
+ * Both sides are read as documents, which keep a parser warning (an unknown tag, quoted with the
+ * file's own line) to themselves where `parse` would print it.
  */
 function patched(text, plans) {
   try {
-    const doc = parseDocument(text, QUIET);
-    for (const p of plans) p.apply(doc);
+    const want = unshared(parseDocument(text, QUIET).toJS());
+    for (const p of plans) p.apply(want);
     const after = applyEdits(text, plans.flatMap((p) => p.edits));
     const again = parseDocument(after, QUIET);
-    return !again.errors.length && isDeepStrictEqual(again.toJS(), doc.toJS()) ? after : null;
+    return !again.errors.length && isDeepStrictEqual(again.toJS(), want) ? after : null;
   } catch {
     return null;
   }
@@ -206,7 +237,7 @@ function cancelPlan(text, { top, js }) {
   const cr = text.slice(0, at).endsWith('\r\n') || /\r\n/.test(text) ? '\r' : '';
   return {
     edits: [{ at: lineOf(text, offset), remove: 0, add: [...cancelBlock(unit), ''].map((l) => `${l}${cr}`) }],
-    apply: (doc) => doc.set('concurrency', doc.createNode({ group: CANCEL_GROUP, 'cancel-in-progress': true })),
+    apply: (js) => { js.concurrency = { group: CANCEL_GROUP, 'cancel-in-progress': true }; },
   };
 }
 
@@ -246,36 +277,62 @@ export function pinTargets(files, { self = null } = {}) {
  * Each unpinned reference moved to the commit its tag names (`pins`: key -> { sha } or { reason },
  * as collect resolved them), the tag kept in a comment after it so Dependabot and Renovate keep
  * proposing new pins. Only a reference written on one line, plain or quoted, with nothing after it
- * but a comment, is edited: a reference inside a flow mapping has no place for the comment. The
- * rest are left, each with its reason.
+ * but a comment, is edited: a reference inside a flow mapping has no place for the comment. A step
+ * or job written once behind an anchor is pinned once, for every job that repeats it. A reference
+ * whose anchor (its own, or its step's or job's) is repeated anywhere else, as an `env` value say,
+ * is left: the edit would change that value too. The rest are left as well, each with its reason.
  */
-function pinPlan(text, { top }, { pins = new Map(), self = null } = {}) {
+function pinPlan(text, { doc, top }, { pins = new Map(), self = null } = {}) {
+  // Every place a reference is read from, following aliases: `direct` ones are written right there
+  // in the text; the others repeat a node written elsewhere. `within` holds the nodes around it.
+  const followed = new Set();
+  const through = (node) => {
+    if (!isAlias(node)) return node;
+    followed.add(node);
+    return node.resolve(doc);
+  };
   const sites = [];
-  const jobs = pairOf(top, 'jobs')?.value;
+  const jobsRaw = pairOf(top, 'jobs')?.value;
+  const jobs = through(jobsRaw);
   for (const jp of isMap(jobs) ? jobs.items : []) {
     const id = keyOf(jp);
-    if (id === undefined || !isMap(jp.value)) continue;
-    const called = pairOf(jp.value, 'uses');
-    if (called) sites.push({ path: ['jobs', id, 'uses'], node: called.value, call: true });
-    const steps = pairOf(jp.value, 'steps')?.value;
-    (isSeq(steps) ? steps.items : []).forEach((st, i) => {
-      const used = pairOf(st, 'uses');
-      if (used) sites.push({ path: ['jobs', id, 'steps', i, 'uses'], node: used.value, call: false });
+    const job = through(jp.value);
+    if (id === undefined || !isMap(job)) continue;
+    const viaJob = isAlias(jobsRaw) || isAlias(jp.value);
+    const add = (pair, path, call, via, within) => {
+      if (pair) sites.push({ path, node: through(pair.value), call, direct: !via && !isAlias(pair.value), within });
+    };
+    add(pairOf(job, 'uses'), ['jobs', String(id), 'uses'], true, viaJob, [top, jobs, job]);
+    const stepsRaw = pairOf(job, 'steps')?.value;
+    const steps = through(stepsRaw);
+    (isSeq(steps) ? steps.items : []).forEach((raw, i) => {
+      const st = through(raw);
+      add(pairOf(st, 'uses'), ['jobs', String(id), 'steps', i, 'uses'], false, viaJob || isAlias(stepsRaw) || isAlias(raw), [top, jobs, job, steps, st]);
     });
   }
+  // What an alias the walk did not follow points at: a value repeated outside a reference.
+  const repeated = new Set();
+  visit(doc, { Alias: (_, node) => { if (!followed.has(node)) repeated.add(node.resolve(doc)); } });
+
   const { lines } = linesOf(text);
   const edits = [];
-  const changes = [];
+  const edited = new Map();
   const pinned = new Map();
   const left = new Map();
-  const leave = (uses, reason) => left.set(`${uses}\u0000${reason}`, { uses, reason });
-  for (const s of sites) {
-    const uses = isScalar(s.node) && typeof s.node.value === 'string' ? s.node.value : null;
+  const leftUses = new Set();
+  const leave = (uses, reason) => {
+    left.set(`${uses}\u0000${reason}`, { uses, reason });
+    leftUses.add(uses);
+  };
+  const usesOf = (s) => (isScalar(s.node) && typeof s.node.value === 'string' ? s.node.value : null);
+  for (const s of sites.filter((x) => x.direct)) {
+    const uses = usesOf(s);
     const target = uses === null ? null : pinTarget(uses, { self, call: s.call });
     if (!target) continue;
     if (target.reason) { leave(uses, target.reason); continue; }
     const pin = pins.get(target.key);
     if (!pin || !/^[0-9a-f]{40}$/.test(String(pin.sha))) { leave(uses, pin && pin.reason ? pin.reason : 'its tag was not resolved'); continue; }
+    if ([s.node, ...s.within].some((n) => repeated.has(n))) { leave(uses, 'behind a YAML anchor that another value in the file repeats: the pin would change that value too'); continue; }
     // The reference as the file writes it must be the reference and nothing else: the patch writes
     // owner/name@sha from the parsed parts, never by cutting the tag out of the text.
     const u = parseUses(uses);
@@ -299,22 +356,30 @@ function pinPlan(text, { top }, { pins = new Map(), self = null } = {}) {
     const value = `${u.owner}/${u.name}@${pin.sha}`;
     const quote = quoted ? src[0] : '';
     edits.push({ at, remove: 1, add: [`${line.slice(0, from)}${quote}${value}${quote}${tail}${cr}`] });
-    changes.push({ path: s.path, value });
+    edited.set(s.node, value);
     pinned.set(uses, { uses, sha: pin.sha });
   }
-  const meta = () => ({ pinned: [...pinned.values()], references: edits.length, left: [...left.values()] });
-  if (!edits.length) return { refused: left.size ? 'no reference in this file is one the patch can pin' : 'no unpinned reference found where the patch looks (a job\'s uses, or a step\'s)', ...meta() };
-  return {
-    edits,
-    apply: (doc) => { for (const c of changes) doc.getIn(c.path, true).value = c.value; },
-    // What the patched file still references unpinned, with the reason for each the walk gave none.
-    finish: (after) => {
-      for (const u of scanWorkflow(after).unpinned) {
-        if (![...left.values()].some((l) => l.uses === u.uses)) leave(u.uses, 'not reached by the patch (written through an alias, or outside a job\'s steps)');
-      }
-      return meta();
-    },
+  // A reference read through an alias whose anchor is no reference the patch edits (it sits
+  // outside the jobs, or was left above) is named too.
+  for (const s of sites.filter((x) => !x.direct && !edited.has(x.node))) {
+    const uses = usesOf(s);
+    const target = uses === null ? null : pinTarget(uses, { self, call: s.call });
+    if (target && !leftUses.has(uses)) leave(uses, target.reason || 'written through a YAML alias: pin the value where its anchor is');
+  }
+  // What the file, as `after` has it, still references unpinned, with a reason for each the walk gave none.
+  const rest = (after) => {
+    for (const u of scanWorkflow(after).unpinned) {
+      if (!leftUses.has(u.uses)) leave(u.uses, 'not reached by the patch (outside a job\'s steps)');
+    }
+    return { pinned: [...pinned.values()], references: edits.length, left: [...left.values()] };
   };
+  if (!edits.length) {
+    const meta = rest(text);
+    return { refused: meta.left.length ? 'no reference in this file is one the patch can pin' : 'no unpinned reference found where the patch looks (a job\'s uses, or a step\'s)', ...meta };
+  }
+  // Every place that reads an edited reference, the ones that repeat it through an alias included.
+  const changes = sites.filter((x) => edited.has(x.node)).map((x) => ({ path: x.path, value: edited.get(x.node) }));
+  return { edits, apply: (js) => { for (const c of changes) setAt(js, c.path, c.value); }, finish: rest };
 }
 
 /**
@@ -349,11 +414,11 @@ function timeoutPlan(text, { top }, { jobs = [] } = {}) {
     while (at > 0 && lines[at - 1].startsWith(`${indent}#`)) at -= 1;
     if (edits.some((e) => e.at === at)) { leave('on a line another job\'s limit already goes before'); continue; }
     edits.push({ at, remove: 0, add: [`${indent}timeout-minutes: ${want.minutes}${cr}`] });
-    changes.push({ path: ['jobs', keyOf(jp), 'timeout-minutes'], value: want.minutes });
+    changes.push({ path: ['jobs', String(keyOf(jp)), 'timeout-minutes'], value: want.minutes });
     set.push({ job: String(want.id), minutes: want.minutes });
   }
   if (!edits.length) return { refused: 'no job in this file is one the patch can set a limit on', jobs: [], left };
-  return { edits, apply: (doc) => { for (const c of changes) doc.setIn(c.path, c.value); }, jobs: set, left };
+  return { edits, apply: (js) => { for (const c of changes) setAt(js, c.path, c.value); }, jobs: set, left };
 }
 
 const PLANS = { cancel: cancelPlan, pins: pinPlan, timeouts: timeoutPlan };

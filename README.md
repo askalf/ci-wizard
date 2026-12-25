@@ -84,7 +84,7 @@ sends it only with GET requests, but a fine-grained token with just **Actions: r
 | --- | --- |
 | actions not pinned to a commit | moves each tag to the commit it names today, and keeps the tag in a comment so Dependabot or Renovate go on proposing new pins |
 | outdated runs keep going | adds a concurrency group that cancels a pull request's outdated runs and leaves every other run alone |
-| jobs without a working timeout | sets `timeout-minutes` on each job that has none and ran in at least 3 sampled runs, at 3 times its own longest |
+| jobs without a working timeout | sets `timeout-minutes` on each job that has none and ran in at least 3 sampled runs, at the limit the finding suggests: 3 times its own longest run, rounded up to 5 minutes, at least 10 |
 
 ```diff
 --- a/.github/workflows/ci.yml

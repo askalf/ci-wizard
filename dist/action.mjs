@@ -48,7 +48,7 @@ var require_identity = __commonJS({
     var SCALAR = /* @__PURE__ */ Symbol.for("yaml.scalar");
     var SEQ = /* @__PURE__ */ Symbol.for("yaml.seq");
     var NODE_TYPE = /* @__PURE__ */ Symbol.for("yaml.node.type");
-    var isAlias = (node) => !!node && typeof node === "object" && node[NODE_TYPE] === ALIAS;
+    var isAlias2 = (node) => !!node && typeof node === "object" && node[NODE_TYPE] === ALIAS;
     var isDocument = (node) => !!node && typeof node === "object" && node[NODE_TYPE] === DOC;
     var isMap2 = (node) => !!node && typeof node === "object" && node[NODE_TYPE] === MAP;
     var isPair = (node) => !!node && typeof node === "object" && node[NODE_TYPE] === PAIR;
@@ -83,7 +83,7 @@ var require_identity = __commonJS({
     exports.SCALAR = SCALAR;
     exports.SEQ = SEQ;
     exports.hasAnchor = hasAnchor;
-    exports.isAlias = isAlias;
+    exports.isAlias = isAlias2;
     exports.isCollection = isCollection;
     exports.isDocument = isDocument;
     exports.isMap = isMap2;
@@ -102,7 +102,7 @@ var require_visit = __commonJS({
     var BREAK = /* @__PURE__ */ Symbol("break visit");
     var SKIP = /* @__PURE__ */ Symbol("skip children");
     var REMOVE = /* @__PURE__ */ Symbol("remove node");
-    function visit(node, visitor) {
+    function visit2(node, visitor) {
       const visitor_ = initVisitor(visitor);
       if (identity.isDocument(node)) {
         const cd = visit_(null, node.contents, visitor_, Object.freeze([node]));
@@ -111,9 +111,9 @@ var require_visit = __commonJS({
       } else
         visit_(null, node, visitor_, Object.freeze([]));
     }
-    visit.BREAK = BREAK;
-    visit.SKIP = SKIP;
-    visit.REMOVE = REMOVE;
+    visit2.BREAK = BREAK;
+    visit2.SKIP = SKIP;
+    visit2.REMOVE = REMOVE;
     function visit_(key, node, visitor, path) {
       const ctrl = callVisitor(key, node, visitor, path);
       if (identity.isNode(ctrl) || identity.isPair(ctrl)) {
@@ -247,7 +247,7 @@ var require_visit = __commonJS({
         throw new Error(`Cannot replace node with ${pt} parent`);
       }
     }
-    exports.visit = visit;
+    exports.visit = visit2;
     exports.visitAsync = visitAsync;
   }
 });
@@ -257,7 +257,7 @@ var require_directives = __commonJS({
   "node_modules/yaml/dist/doc/directives.js"(exports) {
     "use strict";
     var identity = require_identity();
-    var visit = require_visit();
+    var visit2 = require_visit();
     var escapeChars = {
       "!": "%21",
       ",": "%2C",
@@ -401,7 +401,7 @@ var require_directives = __commonJS({
         let tagNames;
         if (doc && tagEntries.length > 0 && identity.isNode(doc.contents)) {
           const tags = {};
-          visit.visit(doc.contents, (_key, node) => {
+          visit2.visit(doc.contents, (_key, node) => {
             if (identity.isNode(node) && node.tag)
               tags[node.tag] = true;
           });
@@ -428,7 +428,7 @@ var require_anchors = __commonJS({
   "node_modules/yaml/dist/doc/anchors.js"(exports) {
     "use strict";
     var identity = require_identity();
-    var visit = require_visit();
+    var visit2 = require_visit();
     function anchorIsValid(anchor) {
       if (/[\x00-\x19\s,[\]{}]/.test(anchor)) {
         const sa = JSON.stringify(anchor);
@@ -439,7 +439,7 @@ var require_anchors = __commonJS({
     }
     function anchorNames(root) {
       const anchors = /* @__PURE__ */ new Set();
-      visit.visit(root, {
+      visit2.visit(root, {
         Value(_key, node) {
           if (node.anchor)
             anchors.add(node.anchor);
@@ -619,7 +619,7 @@ var require_Alias = __commonJS({
   "node_modules/yaml/dist/nodes/Alias.js"(exports) {
     "use strict";
     var anchors = require_anchors();
-    var visit = require_visit();
+    var visit2 = require_visit();
     var identity = require_identity();
     var Node = require_Node();
     var toJS = require_toJS();
@@ -645,7 +645,7 @@ var require_Alias = __commonJS({
           nodes = ctx.aliasResolveCache;
         } else {
           nodes = [];
-          visit.visit(doc, {
+          visit2.visit(doc, {
             Node: (_key, node) => {
               if (identity.isAlias(node) || identity.hasAnchor(node))
                 nodes.push(node);
@@ -5567,15 +5567,15 @@ var require_cst_visit = __commonJS({
     var BREAK = /* @__PURE__ */ Symbol("break visit");
     var SKIP = /* @__PURE__ */ Symbol("skip children");
     var REMOVE = /* @__PURE__ */ Symbol("remove item");
-    function visit(cst, visitor) {
+    function visit2(cst, visitor) {
       if ("type" in cst && cst.type === "document")
         cst = { start: cst.start, value: cst.value };
       _visit(Object.freeze([]), cst, visitor);
     }
-    visit.BREAK = BREAK;
-    visit.SKIP = SKIP;
-    visit.REMOVE = REMOVE;
-    visit.itemAtPath = (cst, path) => {
+    visit2.BREAK = BREAK;
+    visit2.SKIP = SKIP;
+    visit2.REMOVE = REMOVE;
+    visit2.itemAtPath = (cst, path) => {
       let item = cst;
       for (const [field, index] of path) {
         const tok = item?.[field];
@@ -5586,8 +5586,8 @@ var require_cst_visit = __commonJS({
       }
       return item;
     };
-    visit.parentCollection = (cst, path) => {
-      const parent = visit.itemAtPath(cst, path.slice(0, -1));
+    visit2.parentCollection = (cst, path) => {
+      const parent = visit2.itemAtPath(cst, path.slice(0, -1));
       const field = path[path.length - 1][0];
       const coll = parent?.[field];
       if (coll && "items" in coll)
@@ -5618,7 +5618,7 @@ var require_cst_visit = __commonJS({
       }
       return typeof ctrl === "function" ? ctrl(item, path) : ctrl;
     }
-    exports.visit = visit;
+    exports.visit = visit2;
   }
 });
 
@@ -7334,7 +7334,7 @@ var require_dist = __commonJS({
     var lineCounter = require_line_counter();
     var parser = require_parser();
     var publicApi = require_public_api();
-    var visit = require_visit();
+    var visit2 = require_visit();
     exports.Composer = composer.Composer;
     exports.Document = Document.Document;
     exports.Schema = Schema.Schema;
@@ -7362,8 +7362,8 @@ var require_dist = __commonJS({
     exports.parseAllDocuments = publicApi.parseAllDocuments;
     exports.parseDocument = publicApi.parseDocument;
     exports.stringify = publicApi.stringify;
-    exports.visit = visit.visit;
-    exports.visitAsync = visit.visitAsync;
+    exports.visit = visit2.visit;
+    exports.visitAsync = visit2.visitAsync;
   }
 });
 
@@ -9483,13 +9483,31 @@ function readable(path, text) {
 }
 var keyOf = (pair) => (0, import_yaml2.isScalar)(pair.key) ? pair.key.value : void 0;
 var pairOf = (map, name) => (0, import_yaml2.isMap)(map) ? map.items.find((p) => keyOf(p) === name) : void 0;
+function unshared(v, above = /* @__PURE__ */ new Set()) {
+  if (v === null || typeof v !== "object") return v;
+  const plain2 = Array.isArray(v) || [Object.prototype, null].includes(Object.getPrototypeOf(v));
+  if (!plain2 || above.has(v)) throw new Error("not a plain value");
+  above.add(v);
+  const out = Array.isArray(v) ? v.map((x) => unshared(x, above)) : Object.fromEntries(Object.entries(v).map(([k, x]) => [k, unshared(x, above)]));
+  above.delete(v);
+  return out;
+}
+function setAt(js, path, value) {
+  let at = js;
+  for (const k of path.slice(0, -1)) {
+    if (at === null || typeof at !== "object" || !Object.hasOwn(at, k)) throw new Error("no such path");
+    at = at[k];
+  }
+  if (at === null || typeof at !== "object") throw new Error("no such path");
+  at[path[path.length - 1]] = value;
+}
 function patched(text, plans) {
   try {
-    const doc = (0, import_yaml2.parseDocument)(text, QUIET);
-    for (const p of plans) p.apply(doc);
+    const want = unshared((0, import_yaml2.parseDocument)(text, QUIET).toJS());
+    for (const p of plans) p.apply(want);
     const after = applyEdits(text, plans.flatMap((p) => p.edits));
     const again = (0, import_yaml2.parseDocument)(after, QUIET);
-    return !again.errors.length && isDeepStrictEqual(again.toJS(), doc.toJS()) ? after : null;
+    return !again.errors.length && isDeepStrictEqual(again.toJS(), want) ? after : null;
   } catch {
     return null;
   }
@@ -9515,7 +9533,9 @@ function cancelPlan(text, { top, js }) {
   const cr = text.slice(0, at).endsWith("\r\n") || /\r\n/.test(text) ? "\r" : "";
   return {
     edits: [{ at: lineOf(text, offset), remove: 0, add: [...cancelBlock(unit), ""].map((l) => `${l}${cr}`) }],
-    apply: (doc) => doc.set("concurrency", doc.createNode({ group: CANCEL_GROUP, "cancel-in-progress": true }))
+    apply: (js2) => {
+      js2.concurrency = { group: CANCEL_GROUP, "cancel-in-progress": true };
+    }
   };
 }
 function pinTarget(uses, { self = null, call: call2 = false } = {}) {
@@ -9538,28 +9558,49 @@ function pinTargets(files, { self = null } = {}) {
   }
   return [...out.values()];
 }
-function pinPlan(text, { top }, { pins = /* @__PURE__ */ new Map(), self = null } = {}) {
+function pinPlan(text, { doc, top }, { pins = /* @__PURE__ */ new Map(), self = null } = {}) {
+  const followed = /* @__PURE__ */ new Set();
+  const through = (node) => {
+    if (!(0, import_yaml2.isAlias)(node)) return node;
+    followed.add(node);
+    return node.resolve(doc);
+  };
   const sites = [];
-  const jobs = pairOf(top, "jobs")?.value;
+  const jobsRaw = pairOf(top, "jobs")?.value;
+  const jobs = through(jobsRaw);
   for (const jp of (0, import_yaml2.isMap)(jobs) ? jobs.items : []) {
     const id = keyOf(jp);
-    if (id === void 0 || !(0, import_yaml2.isMap)(jp.value)) continue;
-    const called = pairOf(jp.value, "uses");
-    if (called) sites.push({ path: ["jobs", id, "uses"], node: called.value, call: true });
-    const steps = pairOf(jp.value, "steps")?.value;
-    ((0, import_yaml2.isSeq)(steps) ? steps.items : []).forEach((st, i) => {
-      const used = pairOf(st, "uses");
-      if (used) sites.push({ path: ["jobs", id, "steps", i, "uses"], node: used.value, call: false });
+    const job = through(jp.value);
+    if (id === void 0 || !(0, import_yaml2.isMap)(job)) continue;
+    const viaJob = (0, import_yaml2.isAlias)(jobsRaw) || (0, import_yaml2.isAlias)(jp.value);
+    const add = (pair, path, call2, via, within) => {
+      if (pair) sites.push({ path, node: through(pair.value), call: call2, direct: !via && !(0, import_yaml2.isAlias)(pair.value), within });
+    };
+    add(pairOf(job, "uses"), ["jobs", String(id), "uses"], true, viaJob, [top, jobs, job]);
+    const stepsRaw = pairOf(job, "steps")?.value;
+    const steps = through(stepsRaw);
+    ((0, import_yaml2.isSeq)(steps) ? steps.items : []).forEach((raw, i) => {
+      const st = through(raw);
+      add(pairOf(st, "uses"), ["jobs", String(id), "steps", i, "uses"], false, viaJob || (0, import_yaml2.isAlias)(stepsRaw) || (0, import_yaml2.isAlias)(raw), [top, jobs, job, steps, st]);
     });
   }
+  const repeated = /* @__PURE__ */ new Set();
+  (0, import_yaml2.visit)(doc, { Alias: (_, node) => {
+    if (!followed.has(node)) repeated.add(node.resolve(doc));
+  } });
   const { lines } = linesOf(text);
   const edits = [];
-  const changes = [];
+  const edited = /* @__PURE__ */ new Map();
   const pinned = /* @__PURE__ */ new Map();
   const left = /* @__PURE__ */ new Map();
-  const leave = (uses, reason) => left.set(`${uses}\0${reason}`, { uses, reason });
-  for (const s of sites) {
-    const uses = (0, import_yaml2.isScalar)(s.node) && typeof s.node.value === "string" ? s.node.value : null;
+  const leftUses = /* @__PURE__ */ new Set();
+  const leave = (uses, reason) => {
+    left.set(`${uses}\0${reason}`, { uses, reason });
+    leftUses.add(uses);
+  };
+  const usesOf = (s) => (0, import_yaml2.isScalar)(s.node) && typeof s.node.value === "string" ? s.node.value : null;
+  for (const s of sites.filter((x) => x.direct)) {
+    const uses = usesOf(s);
     const target = uses === null ? null : pinTarget(uses, { self, call: s.call });
     if (!target) continue;
     if (target.reason) {
@@ -9569,6 +9610,10 @@ function pinPlan(text, { top }, { pins = /* @__PURE__ */ new Map(), self = null 
     const pin = pins.get(target.key);
     if (!pin || !/^[0-9a-f]{40}$/.test(String(pin.sha))) {
       leave(uses, pin && pin.reason ? pin.reason : "its tag was not resolved");
+      continue;
+    }
+    if ([s.node, ...s.within].some((n) => repeated.has(n))) {
+      leave(uses, "behind a YAML anchor that another value in the file repeats: the pin would change that value too");
       continue;
     }
     const u = parseUses(uses);
@@ -9592,35 +9637,39 @@ function pinPlan(text, { top }, { pins = /* @__PURE__ */ new Map(), self = null 
     const cr = lines[at].endsWith("\r") ? "\r" : "";
     const line = cr ? lines[at].slice(0, -1) : lines[at];
     const from = start - lineStart(text, start);
-    const rest = line.slice(from + src.length);
-    const comment = /^\s+#\s*(.*)$/.exec(rest);
-    if (rest.trim() && !comment) {
+    const rest2 = line.slice(from + src.length);
+    const comment = /^\s+#\s*(.*)$/.exec(rest2);
+    if (rest2.trim() && !comment) {
       leave(uses, "inside a flow mapping ({ }), where the tag cannot follow it as a comment");
       continue;
     }
     const named = comment && comment[1].startsWith(u.ref) && !/[A-Za-z0-9_.+/-]/.test(comment[1].charAt(u.ref.length));
-    const tail = !comment ? ` # ${u.ref}` : named ? rest : ` # ${u.ref} ${rest.trimStart()}`;
+    const tail = !comment ? ` # ${u.ref}` : named ? rest2 : ` # ${u.ref} ${rest2.trimStart()}`;
     const value = `${u.owner}/${u.name}@${pin.sha}`;
     const quote = quoted ? src[0] : "";
     edits.push({ at, remove: 1, add: [`${line.slice(0, from)}${quote}${value}${quote}${tail}${cr}`] });
-    changes.push({ path: s.path, value });
+    edited.set(s.node, value);
     pinned.set(uses, { uses, sha: pin.sha });
   }
-  const meta = () => ({ pinned: [...pinned.values()], references: edits.length, left: [...left.values()] });
-  if (!edits.length) return { refused: left.size ? "no reference in this file is one the patch can pin" : "no unpinned reference found where the patch looks (a job's uses, or a step's)", ...meta() };
-  return {
-    edits,
-    apply: (doc) => {
-      for (const c of changes) doc.getIn(c.path, true).value = c.value;
-    },
-    // What the patched file still references unpinned, with the reason for each the walk gave none.
-    finish: (after) => {
-      for (const u of scanWorkflow(after).unpinned) {
-        if (![...left.values()].some((l) => l.uses === u.uses)) leave(u.uses, "not reached by the patch (written through an alias, or outside a job's steps)");
-      }
-      return meta();
+  for (const s of sites.filter((x) => !x.direct && !edited.has(x.node))) {
+    const uses = usesOf(s);
+    const target = uses === null ? null : pinTarget(uses, { self, call: s.call });
+    if (target && !leftUses.has(uses)) leave(uses, target.reason || "written through a YAML alias: pin the value where its anchor is");
+  }
+  const rest = (after) => {
+    for (const u of scanWorkflow(after).unpinned) {
+      if (!leftUses.has(u.uses)) leave(u.uses, "not reached by the patch (outside a job's steps)");
     }
+    return { pinned: [...pinned.values()], references: edits.length, left: [...left.values()] };
   };
+  if (!edits.length) {
+    const meta = rest(text);
+    return { refused: meta.left.length ? "no reference in this file is one the patch can pin" : "no unpinned reference found where the patch looks (a job's uses, or a step's)", ...meta };
+  }
+  const changes = sites.filter((x) => edited.has(x.node)).map((x) => ({ path: x.path, value: edited.get(x.node) }));
+  return { edits, apply: (js) => {
+    for (const c of changes) setAt(js, c.path, c.value);
+  }, finish: rest };
 }
 function timeoutPlan(text, { top }, { jobs = [] } = {}) {
   const { lines } = linesOf(text);
@@ -9666,12 +9715,12 @@ function timeoutPlan(text, { top }, { jobs = [] } = {}) {
       continue;
     }
     edits.push({ at, remove: 0, add: [`${indent}timeout-minutes: ${want.minutes}${cr}`] });
-    changes.push({ path: ["jobs", keyOf(jp), "timeout-minutes"], value: want.minutes });
+    changes.push({ path: ["jobs", String(keyOf(jp)), "timeout-minutes"], value: want.minutes });
     set.push({ job: String(want.id), minutes: want.minutes });
   }
   if (!edits.length) return { refused: "no job in this file is one the patch can set a limit on", jobs: [], left };
-  return { edits, apply: (doc) => {
-    for (const c of changes) doc.setIn(c.path, c.value);
+  return { edits, apply: (js) => {
+    for (const c of changes) setAt(js, c.path, c.value);
   }, jobs: set, left };
 }
 var PLANS = { cancel: cancelPlan, pins: pinPlan, timeouts: timeoutPlan };
@@ -10209,7 +10258,7 @@ function fileFacts(scanFiles, reusable = /* @__PURE__ */ new Map()) {
   const onPr = [];
   let codeql = false;
   const unread = /* @__PURE__ */ new Set();
-  const visit = (doc, base, seen, depth) => {
+  const visit2 = (doc, base, seen, depth) => {
     for (const job of Object.values(doc.jobs || {})) {
       if (!job || typeof job !== "object") continue;
       if (jobScansCode(job)) codeql = true;
@@ -10222,7 +10271,7 @@ function fileFacts(scanFiles, reusable = /* @__PURE__ */ new Map()) {
       if (seen.has(key) || depth >= MAX_CALL_DEPTH) continue;
       seen.add(key);
       const text = calledText(key, { files: scanFiles, remote: reusable });
-      if (typeof text === "string") visit(parseWorkflow(text), baseOf(key), seen, depth + 1);
+      if (typeof text === "string") visit2(parseWorkflow(text), baseOf(key), seen, depth + 1);
       else if (isRemoteKey(key)) unread.add(job.uses.trim());
     }
   };
@@ -10230,7 +10279,7 @@ function fileFacts(scanFiles, reusable = /* @__PURE__ */ new Map()) {
     const doc = parseWorkflow(text);
     if (!Object.keys(doc).length) continue;
     if (triggersOf(doc).some((t) => PR_TRIGGERS2.has(t))) onPr.push(path);
-    visit(doc, null, /* @__PURE__ */ new Set(), 0);
+    visit2(doc, null, /* @__PURE__ */ new Set(), 0);
   }
   return { onPr, codeql, unread: [...unread].sort() };
 }
@@ -10414,6 +10463,7 @@ function timeJobs(sampledRuns, commands) {
     billedPerRun: [],
     jobDurations: /* @__PURE__ */ new Map(),
     jobHosted: /* @__PURE__ */ new Map(),
+    jobSampledIn: /* @__PURE__ */ new Map(),
     stepSeconds: /* @__PURE__ */ new Map(),
     stepRunTotals: /* @__PURE__ */ new Map()
   };
@@ -10426,6 +10476,8 @@ function timeJobs(sampledRuns, commands) {
       const jobName = String(job.name || "");
       if (!t.jobDurations.has(jobName)) t.jobDurations.set(jobName, []);
       t.jobDurations.get(jobName).push(length);
+      if (!t.jobSampledIn.has(jobName)) t.jobSampledIn.set(jobName, /* @__PURE__ */ new Set());
+      t.jobSampledIn.get(jobName).add(r);
       t.jobHosted.set(jobName, (t.jobHosted.get(jobName) || 0) + (ranOnGitHubHosted(job) ? 1 : 0));
       runSeconds += length;
       t.jobLengths.push(length);
@@ -10626,8 +10678,9 @@ function measureWorkflow(workflowName, workflowRuns, sampledRuns, fileText, week
     billed_minutes_week: round(weekFactor * weekBilled, 1),
     cost_by_outcome: costByOutcome,
     // hosted_runs: how many of the job's sampled runs were on GitHub's standard hosted runners, as a
-    // count, so a majority is decided exactly.
-    job_durations: Object.fromEntries([...timing.jobDurations].map(([k, v]) => [k, { runs: v.length, max_s: Math.max(...v), median_s: median(v), hosted_runs: timing.jobHosted.get(k) || 0 }])),
+    // count, so a majority is decided exactly. sampled_in: the sampled runs that held the job, by
+    // their place among them (0 is the newest).
+    job_durations: Object.fromEntries([...timing.jobDurations].map(([k, v]) => [k, { runs: v.length, max_s: Math.max(...v), median_s: median(v), hosted_runs: timing.jobHosted.get(k) || 0, sampled_in: [...timing.jobSampledIn.get(k) || []].sort((a, b) => a - b) }])),
     jobs_sampled: timing.jobCount,
     waited_on: waitedOn,
     wait_p50: pct(timing.queueWaits, 0.5),
@@ -11017,11 +11070,12 @@ function workflowFindings(w, { lockKey, hasLock, lockfiles = [], defaultBranch =
     if (!runs.length) continue;
     const maxS = Math.max(...runs.map((n) => durations[n].max_s));
     const sampled = sum(runs.map((n) => durations[n].runs));
+    const inRuns = new Set(runs.flatMap((n) => durations[n].sampled_in || [])).size;
     const suggest = Math.max(T.timeoutFloorMin, Math.ceil(T.timeoutFactor * maxS / 60 / 5) * 5);
     if (suggest >= t.minutes) continue;
     const hostedRuns = sum(runs.map((n) => durations[n].hosted_runs ?? (w.hosted_share >= 0.5 ? durations[n].runs : 0)));
     const billed2 = 2 * hostedRuns > sampled && isPublic !== true;
-    if (t.isDefault || t.minutes > T.timeoutLoose * Math.max(maxS / 60, 1)) loose.push({ ...t, maxS, sampled, suggest, billed: billed2 });
+    if (t.isDefault || t.minutes > T.timeoutLoose * Math.max(maxS / 60, 1)) loose.push({ ...t, maxS, sampled, inRuns, suggest, billed: billed2 });
   }
   if (loose.length) {
     const part = { workflow: w.workflow, path: w.path, thin: w.thin_sample ? w.sampled_runs : null, loose };
@@ -11256,13 +11310,12 @@ function patchesFor(findings, workflows, files = /* @__PURE__ */ new Map(), { sc
         if (part.thin !== null && part.thin !== void 0) file.thin = file.thin === null ? part.thin : Math.min(file.thin, part.thin);
         for (const t of part.loose) {
           const had = file.jobs.get(t.id);
-          file.jobs.set(t.id, { id: t.id, minutes: Math.max(t.suggest, had ? had.minutes : 0), sampled: Math.min(t.sampled, had ? had.sampled : Infinity) });
+          file.jobs.set(t.id, { id: t.id, minutes: Math.max(t.suggest, had ? had.minutes : 0), inRuns: Math.min(t.inRuns ?? 0, had ? had.inRuns : Infinity) });
         }
       }
       for (const [path, file] of byPath) {
         if (!once("timeouts", path)) continue;
-        const times = (n) => n === 1 ? "once" : n === 2 ? "twice" : `${n} times`;
-        const skip = (j) => j.sampled < T.thinSample ? { skip: `timed only ${times(j.sampled)} in the sampled runs, too few to set a limit from (--per-workflow times more runs)` } : {};
+        const skip = (j) => j.inRuns < T.thinSample ? { skip: `it ran in only ${j.inRuns} of the sampled runs, too few to set a limit from (--per-workflow times more runs)` } : {};
         const plan2 = file.thin !== null ? { path, refused: `timed from only ${file.thin} successful run${file.thin === 1 ? "" : "s"}, too few to set a limit from (a longer window, --days, reads more)`, jobs: [], left: [] } : planFix("timeouts", path, textOf(path), { jobs: [...file.jobs.values()].map((j) => ({ id: j.id, minutes: j.minutes, ...skip(j) })) });
         plans.push({ workflow: file.workflow, what: f.what, plan: plan2 });
       }

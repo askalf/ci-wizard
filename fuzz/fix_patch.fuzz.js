@@ -3,9 +3,11 @@
 // group, the pins, the timeouts) is planned for the fuzzed file, with a commit for every tag it
 // references and a limit for every job it declares. Contracts: a plan is a refusal or a patch,
 // never a throw; a patched file still parses, references nothing unpinned that the plan did not
-// list as left, and no fewer jobs; and the diff, applied by a strict unified-diff reader written
-// here apart from the code that makes it, gives exactly the patched text, for each plan alone and
-// for the plans of one file together.
+// list as left, and differs from the file only in what the patches set (a pin that reaches an
+// `env` value through an anchor fails here); and the diff, applied by a strict unified-diff reader
+// written here apart from the code that makes it, gives exactly the patched text, for each plan
+// alone and for the plans of one file together.
+import { isDeepStrictEqual } from 'node:util';
 import { parse } from 'yaml';
 import { applyEdits, filePatch, pinTargets, planFix } from '../src/fix.mjs';
 import { scanWorkflow } from '../src/scans.mjs';
@@ -69,6 +71,25 @@ function applyUnified(text, patch) {
   return out.join('\n') + ((last ? endsOpen : open) ? '' : '\n');
 }
 
+// What no patch may touch: the workflow as a plain copy (an alias becomes a value of its own) with
+// the three things the patches set taken out. A patch that reaches anything else, a value an
+// anchor repeats in an `env` say, changes this.
+const QUIET = { logLevel: 'error' };
+function untouched(text) {
+  const js = JSON.parse(JSON.stringify(parse(text, QUIET) ?? null));
+  if (!js || typeof js !== 'object' || Array.isArray(js)) return js;
+  delete js.concurrency;
+  for (const j of Object.values(js.jobs && typeof js.jobs === 'object' ? js.jobs : {})) {
+    if (!j || typeof j !== 'object') continue;
+    delete j['timeout-minutes'];
+    if (typeof j.uses === 'string') j.uses = '';
+    for (const st of Array.isArray(j.steps) ? j.steps : []) {
+      if (st && typeof st === 'object' && typeof st.uses === 'string') st.uses = '';
+    }
+  }
+  return js;
+}
+
 export function fuzz(data) {
   const text = data.toString('utf8');
   const files = new Map([[PATH, text]]);
@@ -90,7 +111,7 @@ export function fuzz(data) {
     if (!Array.isArray(p.edits) || !p.edits.length) fail('a plan that is no refusal has no edit');
     const after = applyEdits(text, p.edits);
     if (applyUnified(text, filePatch(PATH, text, [p]).patch) !== after) fail('the diff of one plan does not give its patched text');
-    if (Object.keys(parse(after).jobs || {}).length < Object.keys(parse(text).jobs || {}).length) fail('a patch lost a job');
+    if (!isDeepStrictEqual(untouched(after), untouched(text))) fail('a patch changed something other than what it sets');
     good.push(p);
   }
   const pinned = plans[1];
@@ -99,7 +120,7 @@ export function fuzz(data) {
     if (still.length >= before) fail('the pin patch pinned nothing');
     if (still.some((u) => !pinned.left.some((l) => l.uses === u.uses))) fail('a reference left unpinned is not listed');
     // Each reference it says it pinned is in the patched file as that reference at its commit.
-    const jobs = Object.values(parse(applyEdits(text, pinned.edits)).jobs || {}).filter((j) => j && typeof j === 'object');
+    const jobs = Object.values(parse(applyEdits(text, pinned.edits), QUIET).jobs || {}).filter((j) => j && typeof j === 'object');
     const used = new Set(jobs.flatMap((j) => [j.uses, ...(Array.isArray(j.steps) ? j.steps.map((st) => st && st.uses) : [])]));
     for (const p of pinned.pinned) {
       if (!/^[0-9a-f]{40}$/.test(p.sha) || !used.has(`${p.uses.slice(0, p.uses.indexOf('@'))}@${p.sha}`)) fail('a reference the patch says it pinned is not in the patched file at its commit');
