@@ -222,3 +222,32 @@ test('the HTML report loads nothing from anywhere', () => {
   const page = html([analyse('o/r', data({ workflows: [{ name: 'CI', runs: runs(10), jobsPerRun: [[job()]] }] }))]);
   assert.doesNotMatch(page, /<link[^>]+href=|<script[^>]+src=|https?:\/\/fonts\.|@import|url\(\s*['"]?https?:/i);
 });
+
+import { cancelOutdatedFix, pinFix, timeoutFix } from '../src/fix.mjs';
+import { parseWorkflow } from '../src/workflow.mjs';
+
+test('a workflow file cannot print through the YAML parser to the terminal', async () => {
+  // An unknown tag makes the parser warn with the file's own line; a key that is a collection
+  // makes it warn when the document becomes a value. Neither may reach process warnings, which
+  // node writes to stderr as they are, escape sequences included.
+  const hostile = [
+    'on: pull_request', '? [a, b]', ': 1', 'jobs:', '  t:', '    runs-on: ubuntu-latest', '    env:',
+    '      X: !evil "\x1b]0;title\x07\x1b[2J"', '    steps:', '      - uses: actions/checkout@v4', '',
+  ].join('\n');
+  const seen = [];
+  const listen = (w) => seen.push(String(w.message));
+  process.on('warning', listen);
+  try {
+    assert.equal(parseWorkflow(hostile).jobs.t.env.X, '\x1b]0;title\x07\x1b[2J');
+    assert.equal(scanWorkflow(hostile).unpinned.length, 1);
+    const path = '.github/workflows/ci.yml';
+    assert.ok(cancelOutdatedFix(path, hostile).patch);
+    assert.ok(pinFix(path, hostile, { pins: new Map([['actions/checkout@v4', { sha: 'a'.repeat(40) }]]) }).patch);
+    assert.ok(timeoutFix(path, hostile, [{ id: 't', minutes: 10 }]).patch);
+    // Warnings are emitted on a later tick.
+    await new Promise((r) => setImmediate(r));
+    assert.deepEqual(seen, []);
+  } finally {
+    process.off('warning', listen);
+  }
+});

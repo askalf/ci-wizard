@@ -8020,7 +8020,7 @@ function parseWorkflow(text) {
   if (parsed && parsed.has(key)) return parsed.get(key);
   let doc;
   try {
-    doc = (0, import_yaml.parse)(key, { uniqueKeys: false });
+    doc = (0, import_yaml.parse)(key, { uniqueKeys: false, logLevel: "error" });
     doc = doc && typeof doc === "object" && !Array.isArray(doc) ? doc : {};
   } catch {
     doc = {};
@@ -9379,6 +9379,7 @@ var CONTEXT = 3;
 var PLAIN_PATH = /^[A-Za-z0-9_.-]+(?:\/[A-Za-z0-9_.-]+)*$/;
 var PLAIN_TAG = /^[A-Za-z0-9_][A-Za-z0-9_.+/-]*$/;
 var NAME = /^[A-Za-z0-9_.-]+$/;
+var QUIET = { logLevel: "error" };
 function cancelBlock(unit) {
   const pad = " ".repeat(unit);
   return ["concurrency:", `${pad}group: ${CANCEL_GROUP}`, `${pad}cancel-in-progress: true`];
@@ -9468,7 +9469,7 @@ function readable(path, text) {
   if (!PLAIN_PATH.test(String(path)) || String(path).split("/").some((s) => s === "." || s === "..")) return no("the file's name has characters a patch header cannot carry as they are");
   if (typeof text !== "string" || !text.trim()) return no("the workflow file was not read");
   if ((0, import_yaml2.parseAllDocuments)(text).length !== 1) return no("the file holds more than one YAML document");
-  const doc = (0, import_yaml2.parseDocument)(text);
+  const doc = (0, import_yaml2.parseDocument)(text, QUIET);
   if (doc.errors.length) return no("the file does not parse as YAML");
   const top = doc.contents;
   if (!(0, import_yaml2.isMap)(top) || top.flow) return no("the top level is not a block mapping");
@@ -9484,10 +9485,10 @@ var keyOf = (pair) => (0, import_yaml2.isScalar)(pair.key) ? pair.key.value : vo
 var pairOf = (map, name) => (0, import_yaml2.isMap)(map) ? map.items.find((p) => keyOf(p) === name) : void 0;
 function patched(text, plans) {
   try {
-    const doc = (0, import_yaml2.parseDocument)(text);
+    const doc = (0, import_yaml2.parseDocument)(text, QUIET);
     for (const p of plans) p.apply(doc);
     const after = applyEdits(text, plans.flatMap((p) => p.edits));
-    const again = (0, import_yaml2.parseDocument)(after);
+    const again = (0, import_yaml2.parseDocument)(after, QUIET);
     return !again.errors.length && isDeepStrictEqual(again.toJS(), doc.toJS()) ? after : null;
   } catch {
     return null;

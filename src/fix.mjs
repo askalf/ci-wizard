@@ -21,6 +21,9 @@ const PLAIN_PATH = /^[A-Za-z0-9_.-]+(?:\/[A-Za-z0-9_.-]+)*$/;
 // so nothing of it can end the comment, the line or the request path.
 const PLAIN_TAG = /^[A-Za-z0-9_][A-Za-z0-9_.+/-]*$/;
 const NAME = /^[A-Za-z0-9_.-]+$/;
+// The parser keeps its warnings on the document; converting one to a value would print some (a key
+// that is a collection, quoted from the file) through the process.
+const QUIET = { logLevel: 'error' };
 
 /** The block, indented by `unit` spaces, as lines. */
 function cancelBlock(unit) {
@@ -139,7 +142,7 @@ function readable(path, text) {
   if (!PLAIN_PATH.test(String(path)) || String(path).split('/').some((s) => s === '.' || s === '..')) return no('the file\'s name has characters a patch header cannot carry as they are');
   if (typeof text !== 'string' || !text.trim()) return no('the workflow file was not read');
   if (parseAllDocuments(text).length !== 1) return no('the file holds more than one YAML document');
-  const doc = parseDocument(text);
+  const doc = parseDocument(text, QUIET);
   if (doc.errors.length) return no('the file does not parse as YAML');
   const top = doc.contents;
   if (!isMap(top) || top.flow) return no('the top level is not a block mapping');
@@ -161,10 +164,10 @@ const pairOf = (map, name) => (isMap(map) ? map.items.find((p) => keyOf(p) === n
  */
 function patched(text, plans) {
   try {
-    const doc = parseDocument(text);
+    const doc = parseDocument(text, QUIET);
     for (const p of plans) p.apply(doc);
     const after = applyEdits(text, plans.flatMap((p) => p.edits));
-    const again = parseDocument(after);
+    const again = parseDocument(after, QUIET);
     return !again.errors.length && isDeepStrictEqual(again.toJS(), doc.toJS()) ? after : null;
   } catch {
     return null;

@@ -34,6 +34,9 @@ written as one diff, so `git apply` takes the whole file at once.
 - `--fix` prints `no patch for <file> (<finding>): <reason>`: with three kinds of patch the finding
   says which one, where the line named the workflow. A reference or a job a patch leaves is named
   on a line of its own, `left for a hand edit in <file>: <reference or job> (<reason>)`.
+- A workflow file can no longer print to the terminal through the YAML parser. An unknown tag
+  (`!x`) made the parser warn with the file's own line, and node wrote that to stderr as it was,
+  escape sequences included; the audit and the patches now read the file with those warnings off.
 - A fourth fuzz target, `fix_patch`: the three patches planned for a hostile workflow file, each
   diff applied by a unified-diff reader written apart from the code that makes it.
 
