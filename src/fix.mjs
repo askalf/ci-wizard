@@ -8,7 +8,7 @@
 // YAML alias does not pass. Where a file, a reference or a job is not one this can patch safely,
 // the reason is given instead.
 import { isDeepStrictEqual } from 'node:util';
-import { isAlias, isMap, isScalar, isSeq, parseAllDocuments, parseDocument, visit } from 'yaml';
+import { isAlias, isMap, isScalar, isSeq, parseAllDocuments, visit } from 'yaml';
 import { CANCEL_GROUP } from './advice.mjs';
 import { parseUses, scanWorkflow } from './scans.mjs';
 import { triggersOf } from './workflow.mjs';
@@ -23,9 +23,16 @@ const PLAIN_PATH = /^[A-Za-z0-9_.-]+(?:\/[A-Za-z0-9_.-]+)*$/;
 // so nothing of it can end the comment, the line or the request path.
 const PLAIN_TAG = /^[A-Za-z0-9_][A-Za-z0-9_.+/-]*$/;
 const NAME = /^[A-Za-z0-9_.-]+$/;
-// The parser keeps its warnings on the document; converting one to a value would print some (a key
-// that is a collection, quoted from the file) through the process.
-const QUIET = { logLevel: 'error' };
+// No patch is planned for a file longer than this, in characters. Planning reads a file a few times
+// over, in time that grows with its length; a workflow file is a few kilobytes, and one of half a
+// megabyte is not a file to edit by patch.
+export const MAX_PATCH_CHARS = 512 * 1024;
+// How a file is parsed here. logLevel: the parser keeps its warnings on the document, but converting
+// one to a value would print some (a key that is a collection, quoted from the file) through the
+// process. uniqueKeys: the parser's own check compares each key of a mapping with every key before
+// it, which is minutes for a file of a few hundred kilobytes of keys; repeatsKey makes the same
+// check in one pass.
+const READ = { logLevel: 'error', uniqueKeys: false };
 
 /** The block, indented by `unit` spaces, as lines. */
 function cancelBlock(unit) {
@@ -36,11 +43,23 @@ function cancelBlock(unit) {
 /** The offset of the start of the line holding `offset`. */
 const lineStart = (text, offset) => text.lastIndexOf('\n', offset - 1) + 1;
 
-/** The index (from 0) of the line holding `offset`. */
-function lineOf(text, offset) {
-  let n = 0;
-  for (let i = text.indexOf('\n'); i !== -1 && i < offset; i = text.indexOf('\n', i + 1)) n += 1;
-  return n;
+/** The offset each line of the file starts at, read once for a file so a line is found without walking it again. */
+function lineStarts(text) {
+  const starts = [0];
+  for (let i = text.indexOf('\n'); i !== -1; i = text.indexOf('\n', i + 1)) starts.push(i + 1);
+  return starts;
+}
+
+/** The index (from 0) of the line holding `offset`, by binary search of the line starts. */
+function lineAt(starts, offset) {
+  let lo = 0;
+  let hi = starts.length - 1;
+  while (lo < hi) {
+    const mid = (lo + hi + 1) >> 1;
+    if (starts[mid] <= offset) lo = mid;
+    else hi = mid - 1;
+  }
+  return lo;
 }
 
 /** The file as lines without their line feeds (a carriage return stays on its line), and whether the last line ends. */
@@ -134,18 +153,46 @@ export function editsPatch(path, text, edits) {
   return `${out.join('\n')}\n`;
 }
 
+/** Whether a mapping of the document writes a scalar key twice, which the parser calls an error. One pass. */
+function repeatsKey(doc) {
+  let twice = false;
+  visit(doc, {
+    Map(_, map) {
+      const seen = new Set();
+      for (const pair of map.items) {
+        if (!isScalar(pair.key)) continue;
+        if (seen.has(pair.key.value)) {
+          twice = true;
+          return visit.BREAK;
+        }
+        seen.add(pair.key.value);
+      }
+      return undefined;
+    },
+  });
+  return twice;
+}
+
+/** The text's one YAML document when it parses with no error and no key written twice; null otherwise. */
+function documentOf(text) {
+  const docs = parseAllDocuments(text, READ);
+  return docs.length === 1 && !docs[0].errors.length && !repeatsKey(docs[0]) ? docs[0] : null;
+}
+
 /**
  * The file as the patches read it: { doc, top, js }, or { refused } with the reason for a file no
- * patch is written for: one that was not read, does not parse, holds more than one document, is not
- * a block mapping at the top, or has a name a diff header cannot carry as it is.
+ * patch is written for: one that was not read, is longer than MAX_PATCH_CHARS, does not parse,
+ * holds more than one document, is not a block mapping at the top, or has a name a diff header
+ * cannot carry as it is.
  */
 function readable(path, text) {
   const no = (refused) => ({ refused });
   if (!PLAIN_PATH.test(String(path)) || String(path).split('/').some((s) => s === '.' || s === '..')) return no('the file\'s name has characters a patch header cannot carry as they are');
   if (typeof text !== 'string' || !text.trim()) return no('the workflow file was not read');
-  if (parseAllDocuments(text).length !== 1) return no('the file holds more than one YAML document');
-  const doc = parseDocument(text, QUIET);
-  if (doc.errors.length) return no('the file does not parse as YAML');
+  if (text.length > MAX_PATCH_CHARS) return no(`the file is longer than ${MAX_PATCH_CHARS / 1024} KB, too long to plan a patch for`);
+  if (parseAllDocuments(text, READ).length !== 1) return no('the file holds more than one YAML document');
+  const doc = documentOf(text);
+  if (!doc) return no('the file does not parse as YAML');
   const top = doc.contents;
   if (!isMap(top) || top.flow) return no('the top level is not a block mapping');
   // A document can parse with no error and still fail to convert: an alias that names no anchor
@@ -195,11 +242,11 @@ function setAt(js, path, value) {
  */
 function patched(text, plans) {
   try {
-    const want = unshared(parseDocument(text, QUIET).toJS());
+    const want = unshared(documentOf(text).toJS());
     for (const p of plans) p.apply(want);
     const after = applyEdits(text, plans.flatMap((p) => p.edits));
-    const again = parseDocument(after, QUIET);
-    return !again.errors.length && isDeepStrictEqual(again.toJS(), want) ? after : null;
+    const again = documentOf(after);
+    return again && isDeepStrictEqual(again.toJS(), want) ? after : null;
   } catch {
     return null;
   }
@@ -236,7 +283,7 @@ function cancelPlan(text, { top, js }) {
   const unit = Number.isInteger(first) && first - lineStart(text, first) > 0 ? first - lineStart(text, first) : 2;
   const cr = text.slice(0, at).endsWith('\r\n') || /\r\n/.test(text) ? '\r' : '';
   return {
-    edits: [{ at: lineOf(text, offset), remove: 0, add: [...cancelBlock(unit), ''].map((l) => `${l}${cr}`) }],
+    edits: [{ at: lineAt(lineStarts(text), offset), remove: 0, add: [...cancelBlock(unit), ''].map((l) => `${l}${cr}`) }],
     apply: (js) => { js.concurrency = { group: CANCEL_GROUP, 'cancel-in-progress': true }; },
   };
 }
@@ -314,7 +361,12 @@ function pinPlan(text, { doc, top }, { pins = new Map(), self = null } = {}) {
   const repeated = new Set();
   visit(doc, { Alias: (_, node) => { if (!followed.has(node)) repeated.add(node.resolve(doc)); } });
 
+  // A file is read in time that grows with its size, whatever it holds: the same reference on
+  // every line, every reference on one line, a comment of a million spaces. So a line is found
+  // from the line starts, never by walking the file, and what follows a reference is read once.
   const { lines } = linesOf(text);
+  const starts = lineStarts(text);
+  const editedLines = new Set();
   const edits = [];
   const edited = new Map();
   const pinned = new Map();
@@ -342,20 +394,28 @@ function pinPlan(text, { doc, top }, { pins = new Map(), self = null } = {}) {
     const quoted = s.node.type === 'QUOTE_DOUBLE' || s.node.type === 'QUOTE_SINGLE';
     const literal = s.node.type === 'PLAIN' ? src === uses : quoted && src.length === uses.length + 2 && src.slice(1, -1) === uses;
     if (!literal) { leave(uses, 'written as a block scalar, over several lines or with escapes'); continue; }
-    const at = lineOf(text, start);
-    if (edits.some((e) => e.at === at)) { leave(uses, 'on a line with another reference'); continue; }
-    const cr = lines[at].endsWith('\r') ? '\r' : '';
-    const line = cr ? lines[at].slice(0, -1) : lines[at];
-    const from = start - lineStart(text, start);
-    const rest = line.slice(from + src.length);
-    const comment = /^\s+#\s*(.*)$/.exec(rest);
-    if (rest.trim() && !comment) { leave(uses, 'inside a flow mapping ({ }), where the tag cannot follow it as a comment'); continue; }
+    const at = lineAt(starts, start);
+    if (editedLines.has(at)) { leave(uses, 'on a line with another reference'); continue; }
+    // The line without its carriage return, by its end and not by a copy of it.
+    const whole = lines[at];
+    const cr = whole.endsWith('\r') ? '\r' : '';
+    const stop = whole.length - cr.length;
+    const from = start - starts[at];
+    // What follows the reference on its line: nothing, or space and then a comment. Anything else
+    // is a flow mapping's next character.
+    let next = from + src.length;
+    while (next < stop && /\s/.test(whole[next])) next += 1;
+    const comment = next < stop && whole[next] === '#' && next > from + src.length;
+    if (next < stop && !comment) { leave(uses, 'inside a flow mapping ({ }), where the tag cannot follow it as a comment'); continue; }
+    const trailing = whole.slice(from + src.length, stop);
+    const said = comment ? whole.slice(next + 1, stop).trimStart() : '';
     // A comment that already names the tag is kept as it is; any other follows the tag.
-    const named = comment && comment[1].startsWith(u.ref) && !/[A-Za-z0-9_.+/-]/.test(comment[1].charAt(u.ref.length));
-    const tail = !comment ? ` # ${u.ref}` : named ? rest : ` # ${u.ref} ${rest.trimStart()}`;
+    const named = comment && said.startsWith(u.ref) && !/[A-Za-z0-9_.+/-]/.test(said.charAt(u.ref.length));
+    const tail = !comment ? ` # ${u.ref}` : named ? trailing : ` # ${u.ref} ${trailing.trimStart()}`;
     const value = `${u.owner}/${u.name}@${pin.sha}`;
     const quote = quoted ? src[0] : '';
-    edits.push({ at, remove: 1, add: [`${line.slice(0, from)}${quote}${value}${quote}${tail}${cr}`] });
+    edits.push({ at, remove: 1, add: [`${whole.slice(0, from)}${quote}${value}${quote}${tail}${cr}`] });
+    editedLines.add(at);
     edited.set(s.node, value);
     pinned.set(uses, { uses, sha: pin.sha });
   }
@@ -393,7 +453,12 @@ function pinPlan(text, { doc, top }, { pins = new Map(), self = null } = {}) {
  */
 function timeoutPlan(text, { top }, { jobs = [] } = {}) {
   const { lines } = linesOf(text);
+  const starts = lineStarts(text);
   const map = pairOf(top, 'jobs')?.value;
+  // The jobs by id and the lines taken, each looked up and never searched: a file of many jobs is
+  // read in time that grows with its size.
+  const byId = new Map((isMap(map) ? map.items : []).filter((p) => keyOf(p) !== undefined).map((p) => [String(keyOf(p)), p]));
+  const taken = new Set();
   const edits = [];
   const changes = [];
   const set = [];
@@ -401,18 +466,19 @@ function timeoutPlan(text, { top }, { jobs = [] } = {}) {
   for (const want of jobs) {
     const leave = (reason) => left.push({ job: String(want.id), reason });
     if (!Number.isInteger(want.minutes) || want.minutes < 1) { leave('no whole number of minutes to set'); continue; }
-    const jp = isMap(map) ? map.items.find((p) => keyOf(p) !== undefined && String(keyOf(p)) === String(want.id)) : undefined;
+    const jp = byId.get(String(want.id));
     if (!jp || !isMap(jp.value) || jp.value.flow) { leave('the job is not written as a block mapping in this file'); continue; }
     if (pairOf(jp.value, 'timeout-minutes')) { leave('it has a timeout-minutes already: tighten it by hand'); continue; }
     if (jp.value.anchor) { leave('the job is written with a YAML anchor: a limit set on it would reach every job that repeats it'); continue; }
     if (want.skip) { leave(String(want.skip)); continue; }
     const key = pairOf(jp.value, 'steps')?.key?.range?.[0];
-    const indent = Number.isInteger(key) ? text.slice(lineStart(text, key), key) : null;
+    const indent = Number.isInteger(key) ? text.slice(starts[lineAt(starts, key)], key) : null;
     if (indent === null || indent.trim()) { leave('no steps key at the start of a line to place the limit before'); continue; }
-    let at = lineOf(text, key);
+    let at = lineAt(starts, key);
     const cr = lines[at].endsWith('\r') ? '\r' : '';
     while (at > 0 && lines[at - 1].startsWith(`${indent}#`)) at -= 1;
-    if (edits.some((e) => e.at === at)) { leave('on a line another job\'s limit already goes before'); continue; }
+    if (taken.has(at)) { leave('on a line another job\'s limit already goes before'); continue; }
+    taken.add(at);
     edits.push({ at, remove: 0, add: [`${indent}timeout-minutes: ${want.minutes}${cr}`] });
     changes.push({ path: ['jobs', String(keyOf(jp)), 'timeout-minutes'], value: want.minutes });
     set.push({ job: String(want.id), minutes: want.minutes });

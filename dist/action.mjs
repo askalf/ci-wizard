@@ -7248,7 +7248,7 @@ var require_public_api = __commonJS({
         return docs;
       return Object.assign([], { empty: true }, composer$1.streamInfo());
     }
-    function parseDocument2(source, options = {}) {
+    function parseDocument(source, options = {}) {
       const { lineCounter: lineCounter2, prettyErrors } = parseOptions(options);
       const parser$1 = new parser.Parser(lineCounter2?.addNewLine);
       const composer$1 = new composer.Composer(options);
@@ -7274,7 +7274,7 @@ var require_public_api = __commonJS({
       } else if (options === void 0 && reviver && typeof reviver === "object") {
         options = reviver;
       }
-      const doc = parseDocument2(src, options);
+      const doc = parseDocument(src, options);
       if (!doc)
         return null;
       doc.warnings.forEach((warning) => log.warn(doc.options.logLevel, warning));
@@ -7310,7 +7310,7 @@ var require_public_api = __commonJS({
     }
     exports.parse = parse2;
     exports.parseAllDocuments = parseAllDocuments2;
-    exports.parseDocument = parseDocument2;
+    exports.parseDocument = parseDocument;
     exports.stringify = stringify;
   }
 });
@@ -9379,16 +9379,27 @@ var CONTEXT = 3;
 var PLAIN_PATH = /^[A-Za-z0-9_.-]+(?:\/[A-Za-z0-9_.-]+)*$/;
 var PLAIN_TAG = /^[A-Za-z0-9_][A-Za-z0-9_.+/-]*$/;
 var NAME = /^[A-Za-z0-9_.-]+$/;
-var QUIET = { logLevel: "error" };
+var MAX_PATCH_CHARS = 512 * 1024;
+var READ = { logLevel: "error", uniqueKeys: false };
 function cancelBlock(unit) {
   const pad = " ".repeat(unit);
   return ["concurrency:", `${pad}group: ${CANCEL_GROUP}`, `${pad}cancel-in-progress: true`];
 }
 var lineStart = (text, offset) => text.lastIndexOf("\n", offset - 1) + 1;
-function lineOf(text, offset) {
-  let n = 0;
-  for (let i = text.indexOf("\n"); i !== -1 && i < offset; i = text.indexOf("\n", i + 1)) n += 1;
-  return n;
+function lineStarts(text) {
+  const starts = [0];
+  for (let i = text.indexOf("\n"); i !== -1; i = text.indexOf("\n", i + 1)) starts.push(i + 1);
+  return starts;
+}
+function lineAt(starts, offset) {
+  let lo = 0;
+  let hi = starts.length - 1;
+  while (lo < hi) {
+    const mid = lo + hi + 1 >> 1;
+    if (starts[mid] <= offset) lo = mid;
+    else hi = mid - 1;
+  }
+  return lo;
 }
 function linesOf(text) {
   const finalNewline = text.endsWith("\n");
@@ -9464,13 +9475,36 @@ function editsPatch(path, text, edits) {
   return `${out.join("\n")}
 `;
 }
+function repeatsKey(doc) {
+  let twice = false;
+  (0, import_yaml2.visit)(doc, {
+    Map(_, map) {
+      const seen = /* @__PURE__ */ new Set();
+      for (const pair of map.items) {
+        if (!(0, import_yaml2.isScalar)(pair.key)) continue;
+        if (seen.has(pair.key.value)) {
+          twice = true;
+          return import_yaml2.visit.BREAK;
+        }
+        seen.add(pair.key.value);
+      }
+      return void 0;
+    }
+  });
+  return twice;
+}
+function documentOf(text) {
+  const docs = (0, import_yaml2.parseAllDocuments)(text, READ);
+  return docs.length === 1 && !docs[0].errors.length && !repeatsKey(docs[0]) ? docs[0] : null;
+}
 function readable(path, text) {
   const no = (refused) => ({ refused });
   if (!PLAIN_PATH.test(String(path)) || String(path).split("/").some((s) => s === "." || s === "..")) return no("the file's name has characters a patch header cannot carry as they are");
   if (typeof text !== "string" || !text.trim()) return no("the workflow file was not read");
-  if ((0, import_yaml2.parseAllDocuments)(text).length !== 1) return no("the file holds more than one YAML document");
-  const doc = (0, import_yaml2.parseDocument)(text, QUIET);
-  if (doc.errors.length) return no("the file does not parse as YAML");
+  if (text.length > MAX_PATCH_CHARS) return no(`the file is longer than ${MAX_PATCH_CHARS / 1024} KB, too long to plan a patch for`);
+  if ((0, import_yaml2.parseAllDocuments)(text, READ).length !== 1) return no("the file holds more than one YAML document");
+  const doc = documentOf(text);
+  if (!doc) return no("the file does not parse as YAML");
   const top = doc.contents;
   if (!(0, import_yaml2.isMap)(top) || top.flow) return no("the top level is not a block mapping");
   let js;
@@ -9503,11 +9537,11 @@ function setAt(js, path, value) {
 }
 function patched(text, plans) {
   try {
-    const want = unshared((0, import_yaml2.parseDocument)(text, QUIET).toJS());
+    const want = unshared(documentOf(text).toJS());
     for (const p of plans) p.apply(want);
     const after = applyEdits(text, plans.flatMap((p) => p.edits));
-    const again = (0, import_yaml2.parseDocument)(after, QUIET);
-    return !again.errors.length && isDeepStrictEqual(again.toJS(), want) ? after : null;
+    const again = documentOf(after);
+    return again && isDeepStrictEqual(again.toJS(), want) ? after : null;
   } catch {
     return null;
   }
@@ -9532,7 +9566,7 @@ function cancelPlan(text, { top, js }) {
   const unit = Number.isInteger(first) && first - lineStart(text, first) > 0 ? first - lineStart(text, first) : 2;
   const cr = text.slice(0, at).endsWith("\r\n") || /\r\n/.test(text) ? "\r" : "";
   return {
-    edits: [{ at: lineOf(text, offset), remove: 0, add: [...cancelBlock(unit), ""].map((l) => `${l}${cr}`) }],
+    edits: [{ at: lineAt(lineStarts(text), offset), remove: 0, add: [...cancelBlock(unit), ""].map((l) => `${l}${cr}`) }],
     apply: (js2) => {
       js2.concurrency = { group: CANCEL_GROUP, "cancel-in-progress": true };
     }
@@ -9589,6 +9623,8 @@ function pinPlan(text, { doc, top }, { pins = /* @__PURE__ */ new Map(), self = 
     if (!followed.has(node)) repeated.add(node.resolve(doc));
   } });
   const { lines } = linesOf(text);
+  const starts = lineStarts(text);
+  const editedLines = /* @__PURE__ */ new Set();
   const edits = [];
   const edited = /* @__PURE__ */ new Map();
   const pinned = /* @__PURE__ */ new Map();
@@ -9629,25 +9665,30 @@ function pinPlan(text, { doc, top }, { pins = /* @__PURE__ */ new Map(), self = 
       leave(uses, "written as a block scalar, over several lines or with escapes");
       continue;
     }
-    const at = lineOf(text, start);
-    if (edits.some((e) => e.at === at)) {
+    const at = lineAt(starts, start);
+    if (editedLines.has(at)) {
       leave(uses, "on a line with another reference");
       continue;
     }
-    const cr = lines[at].endsWith("\r") ? "\r" : "";
-    const line = cr ? lines[at].slice(0, -1) : lines[at];
-    const from = start - lineStart(text, start);
-    const rest2 = line.slice(from + src.length);
-    const comment = /^\s+#\s*(.*)$/.exec(rest2);
-    if (rest2.trim() && !comment) {
+    const whole = lines[at];
+    const cr = whole.endsWith("\r") ? "\r" : "";
+    const stop = whole.length - cr.length;
+    const from = start - starts[at];
+    let next = from + src.length;
+    while (next < stop && /\s/.test(whole[next])) next += 1;
+    const comment = next < stop && whole[next] === "#" && next > from + src.length;
+    if (next < stop && !comment) {
       leave(uses, "inside a flow mapping ({ }), where the tag cannot follow it as a comment");
       continue;
     }
-    const named = comment && comment[1].startsWith(u.ref) && !/[A-Za-z0-9_.+/-]/.test(comment[1].charAt(u.ref.length));
-    const tail = !comment ? ` # ${u.ref}` : named ? rest2 : ` # ${u.ref} ${rest2.trimStart()}`;
+    const trailing = whole.slice(from + src.length, stop);
+    const said = comment ? whole.slice(next + 1, stop).trimStart() : "";
+    const named = comment && said.startsWith(u.ref) && !/[A-Za-z0-9_.+/-]/.test(said.charAt(u.ref.length));
+    const tail = !comment ? ` # ${u.ref}` : named ? trailing : ` # ${u.ref} ${trailing.trimStart()}`;
     const value = `${u.owner}/${u.name}@${pin.sha}`;
     const quote = quoted ? src[0] : "";
-    edits.push({ at, remove: 1, add: [`${line.slice(0, from)}${quote}${value}${quote}${tail}${cr}`] });
+    edits.push({ at, remove: 1, add: [`${whole.slice(0, from)}${quote}${value}${quote}${tail}${cr}`] });
+    editedLines.add(at);
     edited.set(s.node, value);
     pinned.set(uses, { uses, sha: pin.sha });
   }
@@ -9673,7 +9714,10 @@ function pinPlan(text, { doc, top }, { pins = /* @__PURE__ */ new Map(), self = 
 }
 function timeoutPlan(text, { top }, { jobs = [] } = {}) {
   const { lines } = linesOf(text);
+  const starts = lineStarts(text);
   const map = pairOf(top, "jobs")?.value;
+  const byId = new Map(((0, import_yaml2.isMap)(map) ? map.items : []).filter((p) => keyOf(p) !== void 0).map((p) => [String(keyOf(p)), p]));
+  const taken = /* @__PURE__ */ new Set();
   const edits = [];
   const changes = [];
   const set = [];
@@ -9684,7 +9728,7 @@ function timeoutPlan(text, { top }, { jobs = [] } = {}) {
       leave("no whole number of minutes to set");
       continue;
     }
-    const jp = (0, import_yaml2.isMap)(map) ? map.items.find((p) => keyOf(p) !== void 0 && String(keyOf(p)) === String(want.id)) : void 0;
+    const jp = byId.get(String(want.id));
     if (!jp || !(0, import_yaml2.isMap)(jp.value) || jp.value.flow) {
       leave("the job is not written as a block mapping in this file");
       continue;
@@ -9702,18 +9746,19 @@ function timeoutPlan(text, { top }, { jobs = [] } = {}) {
       continue;
     }
     const key = pairOf(jp.value, "steps")?.key?.range?.[0];
-    const indent = Number.isInteger(key) ? text.slice(lineStart(text, key), key) : null;
+    const indent = Number.isInteger(key) ? text.slice(starts[lineAt(starts, key)], key) : null;
     if (indent === null || indent.trim()) {
       leave("no steps key at the start of a line to place the limit before");
       continue;
     }
-    let at = lineOf(text, key);
+    let at = lineAt(starts, key);
     const cr = lines[at].endsWith("\r") ? "\r" : "";
     while (at > 0 && lines[at - 1].startsWith(`${indent}#`)) at -= 1;
-    if (edits.some((e) => e.at === at)) {
+    if (taken.has(at)) {
       leave("on a line another job's limit already goes before");
       continue;
     }
+    taken.add(at);
     edits.push({ at, remove: 0, add: [`${indent}timeout-minutes: ${want.minutes}${cr}`] });
     changes.push({ path: ["jobs", String(keyOf(jp)), "timeout-minutes"], value: want.minutes });
     set.push({ job: String(want.id), minutes: want.minutes });

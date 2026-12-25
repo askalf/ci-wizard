@@ -53,10 +53,11 @@ each fix on its own (`fixes`: the finding, the file, its patch or the reason the
 whole diff (`fix_patch`). Every patch is checked before it is offered: the patched file must parse
 back to the workflow it was with exactly the intended change, and the patches to one file are
 checked again together; one that does not hold with the others is left out, with that as its
-reason. No patch, with the reason, for a file that was not read, does not parse, holds more than
-one document, is not a block mapping at the top, or has a name with characters a diff header
-cannot carry as they are (anything but letters, digits and `. _ - /`). Inserted and changed lines
-keep the file's line ends, and a last line without one stays without one.
+reason. No patch, with the reason, for a file that was not read, is longer than 512 KB, does not
+parse, holds more than one document, is not a block mapping at the top, or has a name with
+characters a diff header cannot carry as they are (anything but letters, digits and `. _ - /`).
+Planning a patch takes time that grows with the file's length, whatever the file holds. Inserted
+and changed lines keep the file's line ends, and a last line without one stays without one.
 
 **Billed minutes.** GitHub bills a hosted job by the minute, each job rounded up on its own. Billed
 minutes are that rounded figure for GitHub-hosted jobs (a job whose runner group is "GitHub

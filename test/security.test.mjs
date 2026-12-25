@@ -223,7 +223,7 @@ test('the HTML report loads nothing from anywhere', () => {
   assert.doesNotMatch(page, /<link[^>]+href=|<script[^>]+src=|https?:\/\/fonts\.|@import|url\(\s*['"]?https?:/i);
 });
 
-import { cancelOutdatedFix, pinFix, timeoutFix } from '../src/fix.mjs';
+import { MAX_PATCH_CHARS, cancelOutdatedFix, pinFix, timeoutFix } from '../src/fix.mjs';
 import { parseWorkflow } from '../src/workflow.mjs';
 
 test('a workflow file cannot print through the YAML parser to the terminal', async () => {
@@ -250,4 +250,42 @@ test('a workflow file cannot print through the YAML parser to the terminal', asy
   } finally {
     process.off('warning', listen);
   }
+});
+
+test('planning a patch takes time that grows with the file, whatever the file holds', () => {
+  const path = '.github/workflows/ci.yml';
+  const pins = new Map([['actions/checkout@v4', { sha: 'a'.repeat(40) }]]);
+  const head = 'on: pull_request\njobs:\n  t:\n    runs-on: ubuntu-latest\n    steps:\n';
+  const took = (fn) => {
+    const t = process.hrtime.bigint();
+    const r = fn();
+    return { r, ms: Number(process.hrtime.bigint() - t) / 1e6 };
+  };
+  // A comment of spaces that ends in a character `.` does not match: read once, not once for
+  // every way to split the spaces (a minute's work at this length). The reference is pinned.
+  const spaces = took(() => pinFix(path, `${head}      - uses: actions/checkout@v4 #${' '.repeat(200000)}x\u2028y\n`, { pins }));
+  assert.ok(spaces.r.patch, spaces.r.refused);
+  assert.equal(spaces.r.references, 1);
+  assert.ok(spaces.ms < 3000, `took ${spaces.ms.toFixed(0)} ms`);
+  // A thousand references below a block of 300,000 lines: each one's line is found from the line
+  // starts, not by walking the block again. The same lines below the references are the measure,
+  // since a walk that stops at each reference never reaches them.
+  const block = `      - run: |\n          make${'\n'.repeat(300000)}\n          done\n`;
+  const steps = '      - uses: actions/checkout@v4\n'.repeat(1000);
+  const below = took(() => pinFix(path, head + steps + block, { pins }));
+  const above = took(() => pinFix(path, head + block + steps, { pins }));
+  assert.equal(above.r.references, 1000);
+  assert.ok(above.ms < 2.5 * below.ms + 250, `took ${above.ms.toFixed(0)} ms below the block, ${below.ms.toFixed(0)} ms above it`);
+  // A mapping of twenty thousand keys: the parser's own check for a repeated key compares each
+  // with all before it (twenty seconds here). The file is read without it, and a repeated key
+  // is refused all the same.
+  const many = `on: pull_request\n${Array.from({ length: 20000 }, (_, i) => `k${i}: 1\n`).join('')}jobs:\n  t:\n    runs-on: ubuntu-latest\n    steps:\n      - run: make\n`;
+  const keys = took(() => cancelOutdatedFix(path, many));
+  assert.ok(keys.r.patch, keys.r.refused);
+  assert.ok(keys.ms < 6000, `took ${keys.ms.toFixed(0)} ms`);
+  assert.equal(cancelOutdatedFix(path, `${many}k7: 2\n`).refused, 'the file does not parse as YAML');
+  assert.equal(cancelOutdatedFix(path, `${head}      - run: make\n        run: make\n`).refused, 'the file does not parse as YAML');
+  // And no patch is planned for a file past the cap at all.
+  const long = `${head}      - run: make\n${'# pad\n'.repeat(MAX_PATCH_CHARS / 6)}`;
+  assert.equal(cancelOutdatedFix(path, long).refused, 'the file is longer than 512 KB, too long to plan a patch for');
 });

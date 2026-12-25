@@ -38,8 +38,15 @@ written as one diff, so `git apply` takes the whole file at once.
 - A workflow file can no longer print to the terminal through the YAML parser. An unknown tag
   (`!x`) made the parser warn with the file's own line, and node wrote that to stderr as it was,
   escape sequences included; the audit and the patches now read the file with those warnings off.
+- Planning a patch takes time that grows with the file's length, whatever the file holds. In
+  0.5.0 the patch path read a workflow file with the YAML parser's check for a repeated key, which
+  compares each key of a mapping with all before it: a file of 20,000 keys could hold an audit for
+  twenty seconds, and a larger one for minutes (patches are planned in every audit, with `--fix` or
+  without). The file is now read without that check and a repeated key is found in one pass. A
+  file longer than 512 KB gets no patch.
 - A fourth fuzz target, `fix_patch`: the three patches planned for a hostile workflow file, each
-  diff applied by a unified-diff reader written apart from the code that makes it.
+  diff applied by a unified-diff reader written apart from the code that makes it, and each patched
+  file compared with the original outside what the patches set.
 
 ## 0.5.1
 
