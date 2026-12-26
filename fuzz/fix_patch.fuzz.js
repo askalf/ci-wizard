@@ -71,14 +71,21 @@ function applyUnified(text, patch) {
   return out.join('\n') + ((last ? endsOpen : open) ? '' : '\n');
 }
 
-// What no patch may touch: the workflow as a plain copy (an alias becomes a value of its own) with
-// the three things the patches set taken out. A patch that reaches anything else, a value an
-// anchor repeats in an `env` say, changes this.
+// What no patch may touch: the workflow as a copy that shares no object (an alias becomes a value
+// of its own) with the three things the patches set taken out. A patch that reaches anything else,
+// a value an anchor repeats in an `env` say, changes this.
 // Read without the parser's limit on alias expansion: a patch is planned for a file past it, when
 // the copy below stays within what the planner itself copies.
 const QUIET = { logLevel: 'error', maxAliasCount: -1 };
+// The copy is made value by value, not through JSON text: a long string that aliases repeat at
+// thousands of places is one string in the copy, and would be written out at each of them in the
+// text, past the longest string there is.
+const copy = (v) => {
+  if (Array.isArray(v)) return v.map(copy);
+  return v && typeof v === 'object' ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, copy(x)])) : v;
+};
 function untouched(text) {
-  const js = JSON.parse(JSON.stringify(parse(text, QUIET) ?? null));
+  const js = copy(parse(text, QUIET) ?? null);
   if (!js || typeof js !== 'object' || Array.isArray(js)) return js;
   delete js.concurrency;
   for (const j of Object.values(js.jobs && typeof js.jobs === 'object' ? js.jobs : {})) {
